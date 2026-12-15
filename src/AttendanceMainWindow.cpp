@@ -704,7 +704,7 @@ void AttendanceMainWindow::processExportFile(const QString& filePath) {
         return;
     }
 
-    showStatusMessage(QString("已导出 %1 条记录到 %2").arg(result.exportedCount).arg(filePath));
+    showStatusMessage(QString("已导出 %1 条记录到 %2").arg(result.exportedCount).arg(filePath), 2000);
 }
 
 
@@ -1215,7 +1215,7 @@ void AttendanceMainWindow::onShowCurrentMonthRequested()
 }
 
 void AttendanceMainWindow::showStatusMessage(const QString& message, int timeoutMs) {
-    ElaMessageBar::information(ElaMessageBarType::Top, QStringLiteral("考勤"),
+    ElaMessageBar::information(ElaMessageBarType::BottomRight, QStringLiteral("考勤"),
         message, timeoutMs, this, 24);
 }
 

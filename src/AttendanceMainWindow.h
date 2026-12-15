@@ -92,7 +92,7 @@ private:
     void updateBatchActionState();
     void updateContextTips(const QList<QDate>& dates);
     void refreshContextTipPositions();
-    void showStatusMessage(const QString& message, int timeoutMs = 2000);
+    void showStatusMessage(const QString& message, int timeoutMs = 1200);
     AttendanceRecordState captureRecordState(const QDate& date) const;
     void applyRecordState(const QDate& date, const AttendanceRecordState& state);
     void pushHistoryEntry(const QString& actionText, const QList<AttendanceChange>& changes,
