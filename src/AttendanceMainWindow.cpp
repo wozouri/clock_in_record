@@ -68,6 +68,7 @@ namespace {
 constexpr int kMinimumWindowWidth = 1120;
 constexpr int kMinimumWindowHeight = 720;
 constexpr QSize kQuickEditIconSize(36, 18);
+constexpr bool kShowCopyRecordPreview = false;
 
 QIcon quickEditSwitchIcon(bool enabled)
 {
@@ -1462,12 +1463,11 @@ void AttendanceMainWindow::updateBatchActionState() {
 }
 
 void AttendanceMainWindow::updateContextTips(const QList<QDate>& dates) {
-    const bool hasSingleRecord = dates.size() == 1
-        && AttendanceStorage::hasArrivalRecord(dates.first());
     const bool shouldShow = m_isCalendarPointerInside && !m_calendar->isYearOverviewVisible();
 
     // 相邻工具按钮无法同时承载两块持久提示，复制来源优先展示。
-    if (shouldShow && hasSingleRecord && !m_hasCopiedRecord) {
+    if (kShowCopyRecordPreview && shouldShow && !m_hasCopiedRecord
+        && dates.size() == 1 && AttendanceStorage::hasArrivalRecord(dates.first())) {
         const QDate date = dates.first();
         const AttendanceRecord record = AttendanceStorage::loadRecord(date);
         if (!m_copyContextTip) {
