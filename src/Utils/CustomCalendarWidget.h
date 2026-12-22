@@ -14,6 +14,7 @@
 
 class QAction;
 class QContextMenuEvent;
+class QFocusEvent;
 class QMouseEvent;
 class QKeyEvent;
 class QLabel;
@@ -76,6 +77,7 @@ protected:
     void mouseReleaseEvent(QMouseEvent* event) override;
     void mouseDoubleClickEvent(QMouseEvent* event) override;
     void wheelEvent(QWheelEvent* event) override;
+    void focusInEvent(QFocusEvent* event) override;
     void contextMenuEvent(QContextMenuEvent* event) override;
     void keyPressEvent(QKeyEvent* event) override;
     void leaveEvent(QEvent* event) override;
@@ -103,6 +105,7 @@ private:
     void moveDateSelection(int days);
     void selectDateRange(const QDate& start, const QDate& end, bool additive);
     void setSingleSelection(const QDate& date);
+    void setSelectionAnchor(const QDate& date);
     void toggleDateSelection(const QDate& date);
     void finishRubberBandSelection();
     void showContextMenu(const QPoint& position, const QPoint& globalPosition);
@@ -123,6 +126,7 @@ private:
     QSet<QDate> m_yearRecordDates;
     QList<QDate> m_selectedDates;
     QDate m_selectionAnchorDate;
+    QDate m_lastFocusedDate;
     std::function<QDate()> m_todayProvider;
     QDate m_pageDate;
     QDate m_hoveredDate;

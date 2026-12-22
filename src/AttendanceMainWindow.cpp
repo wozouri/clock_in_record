@@ -70,6 +70,26 @@ constexpr int kMinimumWindowHeight = 720;
 constexpr QSize kQuickEditIconSize(36, 18);
 constexpr bool kShowCopyRecordPreview = false;
 
+class StatusMessageFocusFilter final : public QObject {
+public:
+    explicit StatusMessageFocusFilter(QWidget* owner) : QObject(owner) {
+        qApp->installEventFilter(this);
+    }
+
+protected:
+    bool eventFilter(QObject* watched, QEvent* event) override {
+        // Ela shows the tool window inside its constructor.
+        if (event->type() == QEvent::Polish) {
+            auto* bar = qobject_cast<ElaMessageBar*>(watched);
+            if (bar && bar->parentWidget() == parent()) {
+                bar->setAttribute(Qt::WA_ShowWithoutActivating);
+                bar->setWindowFlag(Qt::WindowDoesNotAcceptFocus);
+            }
+        }
+        return false;
+    }
+};
+
 QIcon quickEditSwitchIcon(bool enabled)
 {
     QPixmap icon(kQuickEditIconSize * 2);
@@ -1312,6 +1332,7 @@ void AttendanceMainWindow::onShowCurrentMonthRequested()
 }
 
 void AttendanceMainWindow::showStatusMessage(const QString& message, int timeoutMs) {
+    StatusMessageFocusFilter focusFilter(this);
     ElaMessageBar::information(ElaMessageBarType::BottomRight, QStringLiteral("考勤"),
         message, timeoutMs, this, 24);
 }

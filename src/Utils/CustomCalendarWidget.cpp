@@ -14,6 +14,7 @@
 #include <QContextMenuEvent>
 #include <QCursor>
 #include <QEventLoop>
+#include <QFocusEvent>
 #include <QFontMetrics>
 #include <QKeySequence>
 #include <QLabel>
@@ -609,7 +610,7 @@ void CustomCalendarWidget::setSelectedDates(const QList<QDate>& dates)
     }
 
     m_selectedDates = normalizedDates;
-    m_selectionAnchorDate = m_selectedDates.isEmpty() ? QDate() : m_selectedDates.last();
+    setSelectionAnchor(m_selectedDates.isEmpty() ? QDate() : m_selectedDates.last());
     update();
     emit selectionChanged();
 }
@@ -678,10 +679,14 @@ void CustomCalendarWidget::paintEvent(QPaintEvent* event)
         painter.setFont(hintFont);
         painter.setPen(AppTheme::color(AppTheme::Color::Accent));
         const QRect previousButton = previousMonthButtonRect();
-        const QString hint = QStringLiteral("双击 / Enter 编辑 · 方向键换日期");
+        const QString editHint = QStringLiteral("双击 / Enter 编辑 · 方向键换日期");
+        const QString workdayHint = QStringLiteral("%1 切换工作日统计")
+            .arg(kToggleWorkdayStatsShortcut.toString(QKeySequence::NativeText));
         const QRect hintRect(previousButton.right() + 12, previousButton.top(),
-            painter.fontMetrics().horizontalAdvance(hint), previousButton.height());
-        painter.drawText(hintRect, Qt::AlignVCenter | Qt::AlignLeft, hint);
+            qMax(painter.fontMetrics().horizontalAdvance(editHint),
+                painter.fontMetrics().horizontalAdvance(workdayHint)),
+            previousButton.height());
+        painter.drawText(hintRect, Qt::AlignVCenter | Qt::AlignLeft, editHint + QLatin1Char('\n') + workdayHint);
         painter.restore();
     }
 
@@ -1056,6 +1061,15 @@ void CustomCalendarWidget::contextMenuEvent(QContextMenuEvent* event)
     event->accept();
 }
 
+void CustomCalendarWidget::focusInEvent(QFocusEvent* event)
+{
+    QWidget::focusInEvent(event);
+    const bool fromKeyboard = event->reason() == Qt::TabFocusReason || event->reason() == Qt::BacktabFocusReason;
+    if (fromKeyboard && !m_yearOverviewVisible && m_selectedDates.isEmpty() && isCurrentPageDate(m_lastFocusedDate)) {
+        setSingleSelection(m_lastFocusedDate);
+    }
+}
+
 void CustomCalendarWidget::keyPressEvent(QKeyEvent* event)
 {
     if (m_yearOverviewVisible || m_quickEditDate.isValid()) {
@@ -1265,8 +1279,9 @@ void CustomCalendarWidget::selectDateFromClick(const QDate& date, Qt::KeyboardMo
 void CustomCalendarWidget::moveDateSelection(int days)
 {
     const QDate today = m_todayProvider();
-    const QDate target = isCurrentPageDate(m_selectionAnchorDate)
-        ? m_selectionAnchorDate.addDays(days)
+    const QDate anchor = isCurrentPageDate(m_selectionAnchorDate) ? m_selectionAnchorDate : m_lastFocusedDate;
+    const QDate target = isCurrentPageDate(anchor)
+        ? anchor.addDays(days)
         : (isCurrentPageDate(today) ? today : m_pageDate);
     if (!target.isValid()) {
         return;
@@ -1289,7 +1304,7 @@ void CustomCalendarWidget::selectDateRange(const QDate& start, const QDate& end,
         }
     }
     setSelectedDates(dates);
-    m_selectionAnchorDate = end;
+    setSelectionAnchor(end);
 }
 
 void CustomCalendarWidget::setSingleSelection(const QDate& date)
@@ -1298,9 +1313,17 @@ void CustomCalendarWidget::setSingleSelection(const QDate& date)
         return;
     }
     m_selectedDates = { date };
-    m_selectionAnchorDate = date;
+    setSelectionAnchor(date);
     update();
     emit selectionChanged();
+}
+
+void CustomCalendarWidget::setSelectionAnchor(const QDate& date)
+{
+    m_selectionAnchorDate = date;
+    if (date.isValid()) {
+        m_lastFocusedDate = date;
+    }
 }
 
 void CustomCalendarWidget::toggleDateSelection(const QDate& date)
@@ -1310,7 +1333,7 @@ void CustomCalendarWidget::toggleDateSelection(const QDate& date)
     } else {
         m_selectedDates.append(date);
     }
-    m_selectionAnchorDate = m_selectedDates.isEmpty() ? QDate() : m_selectedDates.last();
+    setSelectionAnchor(m_selectedDates.isEmpty() ? QDate() : m_selectedDates.last());
     update();
     emit selectionChanged();
 }

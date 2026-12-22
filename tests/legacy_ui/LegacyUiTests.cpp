@@ -1173,6 +1173,46 @@ private slots:
         QVERIFY(AttendanceStorage::hasArrivalRecord(firstDay));
         mode->setChecked(false);
     }
+    void quickEditKeepsCalendarPositionAfterStatusMessage() {
+        auto& window = *m_window;
+        auto* calendar = window.m_calendar;
+        auto* mode = window.findChild<QPushButton*>(QStringLiteral("quickEditButton"));
+        QVERIFY(mode);
+        mode->setChecked(true);
+        const QDate today = QDate::currentDate();
+        const QDate date(today.year(), today.month(), 6);
+        QVERIFY(AttendanceStorage::trySaveRecord(date, AttendanceRecord{}));
+        calendar->setCurrentPage(date.year(), date.month());
+        window.refreshMonthlyView();
+        calendar->setSelectedDates({date});
+        QApplication::setActiveWindow(&window);
+        calendar->setFocus();
+
+        const auto previousBars = window.findChildren<ElaMessageBar*>();
+        window.onDeleteSelectionRequested();
+        QVERIFY(!AttendanceStorage::hasArrivalRecord(date));
+        QVERIFY(calendar->selectedDates().isEmpty());
+        QCOMPARE(window.focusWidget(), calendar);
+        QCOMPARE(QApplication::activeWindow(), &window);
+        ElaMessageBar* notice = nullptr;
+        for (auto* bar : window.findChildren<ElaMessageBar*>()) {
+            if (!previousBars.contains(bar)) {
+                notice = bar;
+                break;
+            }
+        }
+        QVERIFY(notice && notice->isVisible());
+        QVERIFY(notice->testAttribute(Qt::WA_ShowWithoutActivating));
+        QVERIFY(notice->windowFlags().testFlag(Qt::WindowDoesNotAcceptFocus));
+
+        mode->setFocus(Qt::TabFocusReason);
+        calendar->setFocus(Qt::TabFocusReason);
+        QCOMPARE(calendar->selectedDates(), QList<QDate>{date});
+        calendar->clearSelection();
+        QTest::keyClick(calendar, Qt::Key_Right);
+        QCOMPARE(calendar->selectedDates(), QList<QDate>{date.addDays(1)});
+        mode->setChecked(false);
+    }
     void quickEditRejectsNonDigits() {
         auto* calendar = m_window->m_calendar;
         auto* mode = m_window->findChild<QPushButton*>(QStringLiteral("quickEditButton"));
@@ -1267,9 +1307,11 @@ private slots:
         QCOMPARE(AttendanceStatsService::buildMonthlySnapshot(2026, 10).workDays, 0);
 
         QKeySequence menuShortcut;
-        QTimer::singleShot(50, calendar, [&menuShortcut] {
+        QTimer menuProbe;
+        connect(&menuProbe, &QTimer::timeout, calendar, [&] {
             auto* menu = qobject_cast<QMenu*>(QApplication::activePopupWidget());
             if (!menu) return;
+            menuProbe.stop();
             for (auto* action : menu->actions()) {
                 if (action->text() == QStringLiteral("计入工作日")) {
                     menuShortcut = action->shortcut();
@@ -1280,6 +1322,7 @@ private slots:
             }
             menu->close();
         });
+        menuProbe.start(20);
         const QPoint day = calendar->cellRectForDate(date).center();
         calendar->showContextMenu(day, calendar->mapToGlobal(day));
         QCOMPARE(menuShortcut, QKeySequence(Qt::CTRL | Qt::Key_Space));
