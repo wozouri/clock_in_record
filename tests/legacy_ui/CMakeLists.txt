@@ -32,7 +32,7 @@ add_test(NAME time_input_whole_edit COMMAND legacy_ui_tests -platform offscreen
     -o -,txt)
 set_tests_properties(time_input_whole_edit PROPERTIES TIMEOUT 15)
 add_test(NAME calendar_quick_edit COMMAND legacy_ui_tests -platform offscreen
-    quickEditSavesOnlyTimesAndCanBeUndone quickEditNewRecordValidationAndCancel
+    quickEditSavesOnlyTimesAndCanBeUndone quickEditNavigatesDatesAfterSaving quickEditNewRecordValidationAndCancel
     quickEditHighlightsOnlyMonthView quickEditToolbarSwitchShowsState keyboardEditingEmitsSelectedDate -o -,txt)
 set_tests_properties(calendar_quick_edit PROPERTIES TIMEOUT 15)
 add_test(NAME update_ui COMMAND legacy_ui_tests -platform offscreen

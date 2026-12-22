@@ -451,7 +451,8 @@ void CustomCalendarWidget::endQuickEdit()
     }
     const QRect cell = cellRectForDate(m_quickEditDate);
     m_quickEditDate = QDate();
-    if (m_quickArrival->hasFocus() || m_quickDeparture->hasFocus()) {
+    const QWidget* focused = window()->focusWidget();
+    if (focused == m_quickArrival || focused == m_quickDeparture) {
         setFocus(Qt::OtherFocusReason);
     }
     m_quickArrival->hide();
@@ -621,9 +622,9 @@ void CustomCalendarWidget::paintEvent(QPaintEvent* event)
         painter.setFont(hintFont);
         painter.setPen(AppTheme::color(AppTheme::Color::Accent));
         const QRect previousButton = previousMonthButtonRect();
-        const QRect hintRect(previousButton.right() + 12, previousButton.top(), 130, previousButton.height());
+        const QRect hintRect(previousButton.right() + 12, previousButton.top(), 160, previousButton.height());
         painter.drawText(hintRect, Qt::AlignVCenter | Qt::AlignLeft,
-            QStringLiteral("双击日期编辑时间"));
+            QStringLiteral("双击编辑 · 方向键换日期"));
         painter.restore();
     }
 
@@ -1000,8 +1001,12 @@ void CustomCalendarWidget::contextMenuEvent(QContextMenuEvent* event)
 
 void CustomCalendarWidget::keyPressEvent(QKeyEvent* event)
 {
-    if (!m_yearOverviewVisible && m_selectedDates.size() == 1
-        && (event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter || event->key() == Qt::Key_F2)) {
+    if (m_yearOverviewVisible || m_quickEditDate.isValid()) {
+        QWidget::keyPressEvent(event);
+        return;
+    }
+    const int key = event->key();
+    if (m_selectedDates.size() == 1 && (key == Qt::Key_Return || key == Qt::Key_Enter || key == Qt::Key_F2)) {
         if (m_quickEditEnabled && isCurrentPageDate(m_selectedDates.first())) {
             emit quickEditRequested(m_selectedDates.first(), false);
         } else {
@@ -1009,6 +1014,22 @@ void CustomCalendarWidget::keyPressEvent(QKeyEvent* event)
         }
         event->accept();
         return;
+    }
+
+    if (event->modifiers() == Qt::NoModifier || event->modifiers() == Qt::KeypadModifier) {
+        int days = 0;
+        switch (key) {
+        case Qt::Key_Left:  days = -1; break;
+        case Qt::Key_Right: days =  1; break;
+        case Qt::Key_Up:    days = -kGridColumns; break;
+        case Qt::Key_Down:  days =  kGridColumns; break;
+        default: break;
+        }
+        if (days != 0) {
+            moveDateSelection(days);
+            event->accept();
+            return;
+        }
     }
     QWidget::keyPressEvent(event);
 }
@@ -1182,6 +1203,19 @@ void CustomCalendarWidget::selectDateFromClick(const QDate& date, Qt::KeyboardMo
     } else {
         setSingleSelection(date);
     }
+}
+
+void CustomCalendarWidget::moveDateSelection(int days)
+{
+    const QDate today = m_todayProvider();
+    const QDate target = isCurrentPageDate(m_selectionAnchorDate)
+        ? m_selectionAnchorDate.addDays(days)
+        : (isCurrentPageDate(today) ? today : m_pageDate);
+    if (!target.isValid()) {
+        return;
+    }
+    setCurrentPage(target.year(), target.month());
+    setSingleSelection(target);
 }
 
 void CustomCalendarWidget::selectDateRange(const QDate& start, const QDate& end, bool additive)

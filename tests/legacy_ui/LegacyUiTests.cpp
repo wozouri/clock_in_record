@@ -1133,6 +1133,44 @@ private slots:
         QTest::mouseClick(mode, Qt::LeftButton);
         QVERIFY(!QSettings().value(QStringLiteral("calendar/quickEdit")).toBool());
     }
+    void quickEditNavigatesDatesAfterSaving() {
+        auto* calendar = m_window->m_calendar;
+        auto* mode = m_window->findChild<QPushButton*>(QStringLiteral("quickEditButton"));
+        auto* arrival = calendar->findChild<QLineEdit*>(QStringLiteral("quickArrivalTime"));
+        QVERIFY(mode && arrival);
+        mode->setChecked(true);
+        calendar->setCurrentPage(2026, 10);
+        const QDate lastDay(2026, 10, 31);
+        const QDate firstDay = lastDay.addDays(1);
+        calendar->setSelectedDates({lastDay});
+        calendar->setFocus();
+        QTest::keyClick(calendar, Qt::Key_Return);
+        QCOMPARE(m_window->focusWidget(), arrival);
+        QTest::keyClick(arrival, Qt::Key_Left);
+        QVERIFY(!arrival->hasSelectedText());
+        QTest::keyClick(arrival, Qt::Key_Down);
+        QCOMPARE(calendar->selectedDates(), QList<QDate>{lastDay});
+
+        QTest::keyClick(arrival, Qt::Key_Return);
+        QCOMPARE(m_window->focusWidget(), calendar);
+        QVERIFY(AttendanceStorage::hasArrivalRecord(lastDay));
+        QTest::keyClick(calendar, Qt::Key_Right);
+        QCOMPARE(calendar->monthShown(), 11);
+        QCOMPARE(calendar->selectedDates(), QList<QDate>{firstDay});
+        QTest::keyClick(calendar, Qt::Key_Up);
+        QCOMPARE(calendar->selectedDates(), QList<QDate>{firstDay.addDays(-7)});
+        QTest::keyClick(calendar, Qt::Key_Down);
+        QCOMPARE(calendar->selectedDates(), QList<QDate>{firstDay});
+        QTest::keyClick(calendar, Qt::Key_Left);
+        QCOMPARE(calendar->selectedDates(), QList<QDate>{lastDay});
+        QTest::keyClick(calendar, Qt::Key_Right);
+        QTest::keyClick(calendar, Qt::Key_Return);
+        QCOMPARE(m_window->focusWidget(), arrival);
+        QCOMPARE(calendar->selectedDates(), QList<QDate>{firstDay});
+        QTest::keyClick(arrival, Qt::Key_Return);
+        QVERIFY(AttendanceStorage::hasArrivalRecord(firstDay));
+        mode->setChecked(false);
+    }
     void quickEditNewRecordValidationAndCancel() {
         auto& window = *m_window;
         auto* calendar = window.m_calendar;

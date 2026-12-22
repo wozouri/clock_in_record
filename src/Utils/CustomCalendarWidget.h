@@ -97,6 +97,7 @@ private:
     QList<QDate> datesInRect(const QRect& rect) const;
 
     void selectDateFromClick(const QDate& date, Qt::KeyboardModifiers modifiers);
+    void moveDateSelection(int days);
     void selectDateRange(const QDate& start, const QDate& end, bool additive);
     void setSingleSelection(const QDate& date);
     void toggleDateSelection(const QDate& date);
