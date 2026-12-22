@@ -1221,6 +1221,31 @@ private slots:
             QCOMPARE(pixel(body), surface);
         }
     }
+    void quickEditToolbarSwitchShowsState() {
+        auto* mode = m_window->findChild<QPushButton*>(QStringLiteral("quickEditButton"));
+        QVERIFY(mode);
+        QVERIFY(mode->isCheckable());
+        mode->setChecked(false);
+        const auto thumbPixel = [mode](int x) {
+            const auto image = mode->icon().pixmap(mode->iconSize()).toImage();
+            return image.pixelColor(x * image.width() / 32, image.height() / 2);
+        };
+        for (const bool nightMode : {false, true}) {
+            AppTheme::setNightMode(nightMode);
+            QCOMPARE(thumbPixel(9), AppTheme::color(AppTheme::Color::MutedText));
+            mode->setFocus();
+            QTest::keyClick(mode, Qt::Key_Space);
+            QVERIFY(mode->isChecked());
+            QCOMPARE(thumbPixel(9), AppTheme::color(AppTheme::Color::Today));
+            QCOMPARE(thumbPixel(23), QColor(Qt::white));
+            mode->setAttribute(Qt::WA_UnderMouse, false);
+            const auto image = mode->grab().toImage();
+            QCOMPARE(image.pixelColor(qRound(5 * image.devicePixelRatio()), image.height() / 2),
+                AppTheme::color(AppTheme::Color::AccentSurface));
+            QTest::keyClick(mode, Qt::Key_Space);
+            QVERIFY(!mode->isChecked());
+        }
+    }
     void calendarFitsWindowSizes_data() {
         QTest::addColumn<QSize>("windowSize");
         QTest::newRow("minimum") << QSize(1120,720);

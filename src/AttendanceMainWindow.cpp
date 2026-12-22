@@ -38,6 +38,7 @@
 #include <ElaIconButton.h>
 #include <QPainter>
 #include <QPainterPath>
+#include <QPixmap>
 #include <QPropertyAnimation>
 #include <QResizeEvent>
 #include <QStackedWidget>
@@ -66,6 +67,23 @@
 namespace {
 constexpr int kMinimumWindowWidth = 1120;
 constexpr int kMinimumWindowHeight = 720;
+
+QIcon quickEditSwitchIcon(bool enabled)
+{
+    QPixmap icon(64, 36);
+    icon.setDevicePixelRatio(2);
+    icon.fill(Qt::transparent);
+    QPainter painter(&icon);
+    painter.setRenderHint(QPainter::Antialiasing);
+    painter.setPen(AppTheme::color(enabled ? AppTheme::Color::Today : AppTheme::Color::MutedText));
+    painter.setBrush(AppTheme::color(enabled ? AppTheme::Color::Today : AppTheme::Color::SubtleSurface));
+    painter.drawRoundedRect(QRectF(1, 1, 30, 16), 8, 8);
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(enabled ? QColor(Qt::white) : AppTheme::color(AppTheme::Color::MutedText));
+    painter.drawEllipse(QRectF(enabled ? 18 : 4, 4, 10, 10));
+    painter.end();
+    return QIcon(icon);
+}
 
 bool recordsEqual(const AttendanceRecord& lhs, const AttendanceRecord& rhs) {
     return lhs.needAverageCal == rhs.needAverageCal
@@ -764,7 +782,6 @@ void AttendanceMainWindow::setupUI() {
             "QPushButton { background: ${surface}; color: ${text}; border: 1px solid ${border};"
             " border-radius: 5px; padding: 0 13px; }"
             "QPushButton:hover:enabled { background: ${hoverSurface}; border-color: ${hoverBorder}; }"
-            "QPushButton:checked { background: ${accentSurface}; color: ${accent}; border-color: ${selectionBorder}; }"
             "QPushButton:disabled { color: ${disabledText}; background: ${disabledSurface}; border-color: ${border}; }"));
         return button;
     };
@@ -867,12 +884,30 @@ void AttendanceMainWindow::setupUI() {
     separator->setFixedSize(1, 22);
     AppTheme::bindStyleSheet(separator, QStringLiteral("background: ${border};"));
     toolbarLayout->addWidget(separator);
-    auto* quickEditBtn = createToolbarButton(QStringLiteral("快速编辑"), ElaIconType::Bolt);
+    auto* quickEditBtn = new QPushButton(QStringLiteral("快速编辑"), toolbar);
     quickEditBtn->setObjectName(QStringLiteral("quickEditButton"));
     quickEditBtn->setCheckable(true);
+    quickEditBtn->setFixedHeight(34);
+    quickEditBtn->setIconSize(QSize(32, 18));
+    quickEditBtn->setCursor(Qt::PointingHandCursor);
     quickEditBtn->setToolTip(QStringLiteral("双击日期直接编辑到岗、离岗时间"));
     const QString quickEditSetting = QStringLiteral("calendar/quickEdit");
     quickEditBtn->setChecked(QSettings().value(quickEditSetting, false).toBool());
+    quickEditBtn->setIcon(quickEditSwitchIcon(quickEditBtn->isChecked()));
+    connect(quickEditBtn, &QPushButton::toggled, quickEditBtn, [quickEditBtn](bool enabled) {
+        quickEditBtn->setIcon(quickEditSwitchIcon(enabled));
+    });
+    connect(eTheme, &ElaTheme::themeModeChanged, quickEditBtn, [quickEditBtn] {
+        quickEditBtn->setIcon(quickEditSwitchIcon(quickEditBtn->isChecked()));
+    });
+    AppTheme::bindStyleSheet(quickEditBtn, QStringLiteral(
+        "QPushButton { background: ${surface}; color: ${text}; border: 1px solid ${border};"
+        " border-radius: 5px; padding: 0 10px; }"
+        "QPushButton:hover { background: ${hoverSurface}; border-color: ${hoverBorder}; }"
+        "QPushButton:checked { background: ${accentSurface}; color: ${accent}; border-color: ${selectionBorder}; }"
+        "QPushButton:checked:hover { background: ${accentHover}; }"
+        "QPushButton:focus { border-color: ${selectionBorder}; }"));
+    quickEditBtn->setMinimumWidth(quickEditBtn->sizeHint().width());
     toolbarLayout->addWidget(quickEditBtn);
     toolbarLayout->addWidget(importBtn);
     toolbarLayout->addWidget(exportBtn);
