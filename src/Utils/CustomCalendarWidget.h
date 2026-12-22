@@ -12,6 +12,7 @@
 #include <QWidget>
 #include <functional>
 
+class QAction;
 class QContextMenuEvent;
 class QMouseEvent;
 class QKeyEvent;
@@ -40,6 +41,7 @@ public:
     void setCurrentPage(int year, int month);
     void setYearOverviewVisible(bool visible);
     void setQuickEditEnabled(bool enabled);
+    bool isQuickEditing(const QDate& date) const;
     void beginQuickEdit(const QDate& date, const QTime& arrival, const QTime& departure,
         bool focusDeparture);
     void endQuickEdit();
@@ -61,6 +63,7 @@ signals:
     void detailedEditRequested(const QDate& date);
     void quickEditRequested(const QDate& date, bool focusDeparture);
     void quickEditSaveRequested(const QDate& date, const QTime& arrival, const QTime& departure);
+    void toggleWorkdayStatsRequested(const QDate& date);
     void copyRequested(const QDate& date);
     void deleteRequested(const QList<QDate>& dates);
     void pointerInsideChanged(bool inside);
@@ -105,6 +108,7 @@ private:
     void showContextMenu(const QPoint& position, const QPoint& globalPosition);
     bool isDateSelected(const QDate& date) const;
     bool isCurrentPageDate(const QDate& date) const;
+    bool canToggleWorkdayStats(const QDate& date) const;
     void updateHoveredDate(const QPoint& position);
     void refreshHoveredNoteTip();
     void refreshYearRecordDates();
@@ -125,6 +129,7 @@ private:
     QList<QDate> m_contextMenuDates;
     QDate m_dragStartDate;
     QDate m_quickEditDate;
+    QAction* m_toggleWorkdayStatsAction = nullptr;
     QLineEdit* m_quickArrival = nullptr;
     QLineEdit* m_quickDeparture = nullptr;
     QLabel* m_quickEditError = nullptr;

@@ -15,6 +15,7 @@
 #include <QCursor>
 #include <QEventLoop>
 #include <QFontMetrics>
+#include <QKeySequence>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMouseEvent>
@@ -38,6 +39,7 @@ constexpr int kGridRows = 6;
 constexpr int kGridColumns = 7;
 constexpr int kHorizontalPadding = 6;
 constexpr int kBottomPadding = 6;
+const QKeySequence kToggleWorkdayStatsShortcut(Qt::CTRL | Qt::Key_Space);
 
 const QStringList kWeekdayNames = {
     QStringLiteral("周一"), QStringLiteral("周二"), QStringLiteral("周三"),
@@ -84,6 +86,7 @@ class CalendarContextMenu final : public ElaMenu
 {
 public:
     using ElaMenu::ElaMenu;
+    QAction* confirmedAction() const { return m_confirmedAction; }
 
 protected:
     void mousePressEvent(QMouseEvent* event) override
@@ -102,8 +105,20 @@ protected:
             hide();
             return;
         }
+        m_confirmedAction = actionAt(event->pos());
         ElaMenu::mouseReleaseEvent(event);
     }
+
+    void keyPressEvent(QKeyEvent* event) override
+    {
+        if (event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter || event->key() == Qt::Key_Space) {
+            m_confirmedAction = activeAction();
+        }
+        ElaMenu::keyPressEvent(event);
+    }
+
+private:
+    QAction* m_confirmedAction = nullptr;
 };
 
 QColor softenedRecordColor(const QColor& color)
@@ -303,6 +318,18 @@ CustomCalendarWidget::CustomCalendarWidget(QWidget* parent, std::function<QDate(
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
     setAttribute(Qt::WA_OpaquePaintEvent);
 
+    m_toggleWorkdayStatsAction = new QAction(this);
+    m_toggleWorkdayStatsAction->setShortcut(kToggleWorkdayStatsShortcut);
+    m_toggleWorkdayStatsAction->setShortcutContext(Qt::WidgetWithChildrenShortcut);
+    m_toggleWorkdayStatsAction->setAutoRepeat(false);
+    m_toggleWorkdayStatsAction->setEnabled(false);
+    addAction(m_toggleWorkdayStatsAction);
+    connect(m_toggleWorkdayStatsAction, &QAction::triggered, this, [this] {
+        if (m_selectedDates.size() == 1 && canToggleWorkdayStats(m_selectedDates.first())) {
+            emit toggleWorkdayStatsRequested(m_selectedDates.first());
+        }
+    });
+
     m_quickEditError = new QLabel(this);
     m_quickEditError->setAlignment(Qt::AlignCenter);
     m_quickEditError->setAttribute(Qt::WA_TransparentForMouseEvents);
@@ -430,10 +457,16 @@ void CustomCalendarWidget::setQuickEditEnabled(bool enabled)
         return;
     }
     m_quickEditEnabled = enabled;
+    m_toggleWorkdayStatsAction->setEnabled(enabled);
     if (!enabled) {
         endQuickEdit();
     }
     update();
+}
+
+bool CustomCalendarWidget::isQuickEditing(const QDate& date) const
+{
+    return date.isValid() && date == m_quickEditDate;
 }
 
 void CustomCalendarWidget::beginQuickEdit(const QDate& date, const QTime& arrival,
@@ -1318,8 +1351,18 @@ void CustomCalendarWidget::showContextMenu(const QPoint& position, const QPoint&
     contextMenu.setMenuItemHeight(34);
     QAction* copyAction = nullptr;
     QAction* editAction = nullptr;
+    QAction* toggleWorkdayAction = nullptr;
     if (targetDates.size() == 1) {
         editAction = contextMenu.addElaIconAction(ElaIconType::Pen, QStringLiteral("详细编辑"));
+        if (canToggleWorkdayStats(clickedDate)) {
+            const bool included = m_data.value(clickedDate).value(QStringLiteral("needAverageCal")).toBool();
+            toggleWorkdayAction = contextMenu.addElaIconAction(
+                included ? ElaIconType::CalendarMinus : ElaIconType::CalendarCheck,
+                included ? QStringLiteral("不计入工作日") : QStringLiteral("计入工作日"),
+                kToggleWorkdayStatsShortcut);
+            toggleWorkdayAction->setShortcutContext(Qt::WidgetShortcut);
+            toggleWorkdayAction->setShortcutVisibleInContextMenu(true);
+        }
         copyAction = contextMenu.addElaIconAction(ElaIconType::Clipboard, QStringLiteral("复制"));
         copyAction->setEnabled(!deletableDates.isEmpty());
         contextMenu.addSeparator();
@@ -1330,18 +1373,20 @@ void CustomCalendarWidget::showContextMenu(const QPoint& position, const QPoint&
             : QStringLiteral("删除选中的 %1 条记录").arg(deletableDates.size()));
     deleteAction->setEnabled(!deletableDates.isEmpty());
 
-    // ElaMenu may retain an active action when dismissed outside its bounds.
-    // Accept the returned action only when the final cursor position is inside it.
+    // ElaMenu may retain an active action when dismissed outside the menu.
     QAction* selectedAction = contextMenu.exec(globalPosition + QPoint(0, 6));
     m_contextMenuDates.clear();
     update();
-    if (!selectedAction
-        || !contextMenu.actionGeometry(selectedAction).contains(contextMenu.mapFromGlobal(QCursor::pos()))) {
+    if (!selectedAction || selectedAction != contextMenu.confirmedAction() || !selectedAction->isEnabled()) {
         return;
     }
     if (selectedAction == editAction) {
         setSingleSelection(clickedDate);
         emit detailedEditRequested(clickedDate);
+    } else if (selectedAction == toggleWorkdayAction) {
+        setSingleSelection(clickedDate);
+        setFocus(Qt::OtherFocusReason);
+        emit toggleWorkdayStatsRequested(clickedDate);
     } else if (selectedAction == copyAction) {
         emit copyRequested(targetDates.first());
     } else if (selectedAction == deleteAction) {
@@ -1357,6 +1402,12 @@ bool CustomCalendarWidget::isDateSelected(const QDate& date) const
 bool CustomCalendarWidget::isCurrentPageDate(const QDate& date) const
 {
     return date.year() == m_pageDate.year() && date.month() == m_pageDate.month();
+}
+
+bool CustomCalendarWidget::canToggleWorkdayStats(const QDate& date) const
+{
+    return m_quickEditEnabled && !m_yearOverviewVisible && isCurrentPageDate(date)
+        && m_data.value(date).value(QStringLiteral("hasWorkTimes")).toBool();
 }
 
 void CustomCalendarWidget::refreshYearRecordDates()

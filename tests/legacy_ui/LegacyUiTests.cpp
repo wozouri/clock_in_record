@@ -19,6 +19,7 @@
 #include <QMessageBox>
 #include <QImage>
 #include <QInputMethodEvent>
+#include <QMenu>
 #include <QMouseEvent>
 #include <QPropertyAnimation>
 #include <QScrollBar>
@@ -1236,6 +1237,68 @@ private slots:
         QSignalSpy accepted(&dialog, &QDialog::accepted);
         dialog.saveAndClose();
         QCOMPARE(accepted.size(), 1);
+        mode->setChecked(false);
+    }
+    void quickEditTogglesWorkdayStats() {
+        auto& window = *m_window;
+        auto* calendar = window.m_calendar;
+        auto* mode = window.findChild<QPushButton*>(QStringLiteral("quickEditButton"));
+        auto* arrival = calendar->findChild<QLineEdit*>(QStringLiteral("quickArrivalTime"));
+        QVERIFY(mode && arrival);
+        const QDate date(2026, 10, 8);
+        AttendanceRecord original;
+        original.departureTime = QTime(0, 0);
+        original.note = QStringLiteral("保留备注");
+        QVERIFY(AttendanceStorage::trySaveRecord(date, original));
+        calendar->setCurrentPage(date.year(), date.month());
+        window.refreshMonthlyView();
+        calendar->setSelectedDates({date});
+        QApplication::setActiveWindow(&window);
+        calendar->setFocus();
+        QTest::keyClick(calendar, Qt::Key_Space, Qt::ControlModifier);
+        QVERIFY(AttendanceStorage::loadRecord(date).needAverageCal);
+
+        mode->setChecked(true);
+        QTest::keyClick(calendar, Qt::Key_Space, Qt::ControlModifier);
+        const auto excluded = AttendanceStorage::loadRecord(date);
+        QVERIFY(!excluded.needAverageCal);
+        QCOMPARE(excluded.departureTime, original.departureTime);
+        QCOMPARE(excluded.note, original.note);
+        QCOMPARE(AttendanceStatsService::buildMonthlySnapshot(2026, 10).workDays, 0);
+
+        QKeySequence menuShortcut;
+        QTimer::singleShot(50, calendar, [&menuShortcut] {
+            auto* menu = qobject_cast<QMenu*>(QApplication::activePopupWidget());
+            if (!menu) return;
+            for (auto* action : menu->actions()) {
+                if (action->text() == QStringLiteral("计入工作日")) {
+                    menuShortcut = action->shortcut();
+                    menu->setActiveAction(action);
+                    QTest::mouseClick(menu, Qt::LeftButton, Qt::NoModifier, menu->actionGeometry(action).center());
+                    break;
+                }
+            }
+            menu->close();
+        });
+        const QPoint day = calendar->cellRectForDate(date).center();
+        calendar->showContextMenu(day, calendar->mapToGlobal(day));
+        QCOMPARE(menuShortcut, QKeySequence(Qt::CTRL | Qt::Key_Space));
+        QVERIFY(AttendanceStorage::loadRecord(date).needAverageCal);
+
+        window.m_undoAction->trigger();
+        QVERIFY(!AttendanceStorage::loadRecord(date).needAverageCal);
+        QApplication::setActiveWindow(&window);
+        calendar->setSelectedDates({date});
+        calendar->setFocus();
+        QTest::keyClick(calendar, Qt::Key_Return);
+        QVERIFY(arrival->isVisible());
+        QTest::keyClicks(arrival, "0845");
+        QTest::keyClick(arrival, Qt::Key_Space, Qt::ControlModifier);
+        QVERIFY(AttendanceStorage::loadRecord(date).needAverageCal);
+        QVERIFY(arrival->isVisible());
+        QCOMPARE(arrival->text(), QStringLiteral("0845"));
+        QTest::keyClick(arrival, Qt::Key_Escape);
+        QCOMPARE(AttendanceStorage::loadRecord(date).arrivalTime, original.arrivalTime);
         mode->setChecked(false);
     }
     void quickEditNewRecordValidationAndCancel() {

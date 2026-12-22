@@ -96,6 +96,10 @@ bool recordsEqual(const AttendanceRecord& lhs, const AttendanceRecord& rhs) {
         && (!lhs.hasCustomSchedule || workSchedulesEqual(lhs.customSchedule, rhs.customSchedule));
 }
 
+QString savedRecordMessage(const QDate& date) {
+    return QStringLiteral("已保存 %1 的考勤记录").arg(date.toString(QStringLiteral("yyyy-MM-dd")));
+}
+
 QString recordSummaryHtml(const AttendanceRecord& record) {
     if (!record.hasWorkTimes()) return QStringLiteral("仅备注");
     const QString workdayMarker = record.needAverageCal
@@ -596,7 +600,7 @@ void AttendanceMainWindow::onDateDoubleClicked(const QDate& date) {
             deleteAttendanceRecords({date});
             return;
         }
-        if (saveEditedRecord(date, beforeState, dialog.getRecord())) {
+        if (saveEditedRecord(date, beforeState, dialog.getRecord(), savedRecordMessage(date))) {
             refreshMonthlyView();
         } else {
             showStatusMessage(QStringLiteral("考勤记录保存失败"), 2000);
@@ -622,12 +626,33 @@ void AttendanceMainWindow::onQuickEditSaveRequested(const QDate& date, const QTi
     AttendanceRecord record = before.record;
     record.arrivalTime = arrival;
     record.departureTime = departure;
-    if (!saveEditedRecord(date, before, record)) {
+    if (!saveEditedRecord(date, before, record, savedRecordMessage(date))) {
         m_calendar->showQuickEditError(QStringLiteral("保存失败，请重试"));
         return;
     }
     m_calendar->endQuickEdit();
     refreshMonthlyView();
+}
+
+void AttendanceMainWindow::onToggleWorkdayStatsRequested(const QDate& date) {
+    const auto before = captureRecordState(date);
+    if (!before.exists || !before.record.hasWorkTimes()) {
+        return;
+    }
+    AttendanceRecord record = before.record;
+    record.needAverageCal = !record.needAverageCal;
+    const bool editing = m_calendar->isQuickEditing(date);
+    const QString dateText = date.toString(QStringLiteral("yyyy-MM-dd"));
+    const QString message = record.needAverageCal
+        ? QStringLiteral("%1 已计入工作日").arg(dateText)
+        : QStringLiteral("%1 已从工作日统计中排除").arg(dateText);
+    if (saveEditedRecord(date, before, record, editing ? QString() : message)) {
+        refreshMonthlyView();
+    } else if (editing) {
+        m_calendar->showQuickEditError(QStringLiteral("状态保存失败"));
+    } else {
+        showStatusMessage(QStringLiteral("工作日统计状态保存失败"), 2000);
+    }
 }
 
 void AttendanceMainWindow::onMonthChanged() {
@@ -1035,6 +1060,8 @@ void AttendanceMainWindow::setupUI() {
     connect(m_calendar, &CustomCalendarWidget::detailedEditRequested, this, &AttendanceMainWindow::onDateDoubleClicked);
     connect(m_calendar, &CustomCalendarWidget::quickEditRequested, this, &AttendanceMainWindow::onQuickEditRequested);
     connect(m_calendar, &CustomCalendarWidget::quickEditSaveRequested, this, &AttendanceMainWindow::onQuickEditSaveRequested);
+    connect(m_calendar, &CustomCalendarWidget::toggleWorkdayStatsRequested,
+        this, &AttendanceMainWindow::onToggleWorkdayStatsRequested);
     connect(m_calendar, &CustomCalendarWidget::selectionChanged, this, &AttendanceMainWindow::onSelectionChanged);
     connect(m_calendar, &CustomCalendarWidget::pointerInsideChanged, this, [this](bool inside) {
         m_isCalendarPointerInside = inside;
@@ -1299,7 +1326,7 @@ AttendanceMainWindow::AttendanceRecordState AttendanceMainWindow::captureRecordS
 }
 
 bool AttendanceMainWindow::saveEditedRecord(const QDate& date, const AttendanceRecordState& before,
-    const AttendanceRecord& record) {
+    const AttendanceRecord& record, const QString& successMessage) {
     if (before.exists && recordsEqual(before.record, record)) {
         return true;
     }
@@ -1309,7 +1336,9 @@ bool AttendanceMainWindow::saveEditedRecord(const QDate& date, const AttendanceR
 
     const AttendanceRecordState after{true, record};
     pushHistoryEntry(QStringLiteral("编辑考勤记录"), {{date, before, after}});
-    showStatusMessage(QStringLiteral("已保存 %1 的考勤记录").arg(date.toString(QStringLiteral("yyyy-MM-dd"))));
+    if (!successMessage.isEmpty()) {
+        showStatusMessage(successMessage);
+    }
     return true;
 }
 
@@ -1560,6 +1589,7 @@ void AttendanceMainWindow::updateMonthlyStatistics(const MonthlyAttendanceSnapsh
         if (dayView.hasRecord) {
             QVariantMap info;
             info["hasWorkTimes"] = dayView.hasWorkTimes;
+            info["needAverageCal"] = dayView.needAverageCal;
             info["arrivalTime"] = dayView.arrivalText;
             info["departureTime"] = dayView.departureText;
             info["hasMealAllowance"] = snapshot.showMealAllowanceMarker

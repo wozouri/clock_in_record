@@ -47,6 +47,7 @@ private slots:
     void onDateDoubleClicked(const QDate& date);
     void onQuickEditRequested(const QDate& date, bool focusDeparture);
     void onQuickEditSaveRequested(const QDate& date, const QTime& arrival, const QTime& departure);
+    void onToggleWorkdayStatsRequested(const QDate& date);
     void onMonthChanged();
     void onDeleteRequested(const QList<QDate>& dates);
     void onDeleteSelectionRequested();
@@ -97,7 +98,7 @@ private:
     void showStatusMessage(const QString& message, int timeoutMs = 1200);
     AttendanceRecordState captureRecordState(const QDate& date) const;
     bool saveEditedRecord(const QDate& date, const AttendanceRecordState& before,
-        const AttendanceRecord& record);
+        const AttendanceRecord& record, const QString& successMessage);
     void applyRecordState(const QDate& date, const AttendanceRecordState& state);
     void pushHistoryEntry(const QString& actionText, const QList<AttendanceChange>& changes,
         const WorkSchedule* beforeSchedule = nullptr, const WorkSchedule* afterSchedule = nullptr);
