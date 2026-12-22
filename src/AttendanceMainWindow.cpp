@@ -67,20 +67,20 @@
 namespace {
 constexpr int kMinimumWindowWidth = 1120;
 constexpr int kMinimumWindowHeight = 720;
+constexpr QSize kQuickEditIconSize(36, 18);
 
 QIcon quickEditSwitchIcon(bool enabled)
 {
-    QPixmap icon(64, 36);
+    QPixmap icon(kQuickEditIconSize * 2);
     icon.setDevicePixelRatio(2);
     icon.fill(Qt::transparent);
     QPainter painter(&icon);
     painter.setRenderHint(QPainter::Antialiasing);
-    painter.setPen(AppTheme::color(enabled ? AppTheme::Color::Today : AppTheme::Color::MutedText));
-    painter.setBrush(AppTheme::color(enabled ? AppTheme::Color::Today : AppTheme::Color::SubtleSurface));
-    painter.drawRoundedRect(QRectF(1, 1, 30, 16), 8, 8);
     painter.setPen(Qt::NoPen);
-    painter.setBrush(enabled ? QColor(Qt::white) : AppTheme::color(AppTheme::Color::MutedText));
-    painter.drawEllipse(QRectF(enabled ? 18 : 4, 4, 10, 10));
+    painter.setBrush(AppTheme::color(enabled ? AppTheme::Color::Today : AppTheme::Color::Border));
+    painter.drawRoundedRect(QRectF(6, 2, 28, 14), 7, 7);
+    painter.setBrush(Qt::white);
+    painter.drawEllipse(QRectF(enabled ? 22 : 8, 4, 10, 10));
     painter.end();
     return QIcon(icon);
 }
@@ -888,7 +888,10 @@ void AttendanceMainWindow::setupUI() {
     quickEditBtn->setObjectName(QStringLiteral("quickEditButton"));
     quickEditBtn->setCheckable(true);
     quickEditBtn->setFixedHeight(34);
-    quickEditBtn->setIconSize(QSize(32, 18));
+    // QPushButton places its icon at the end in right-to-left layout.
+    quickEditBtn->setLayoutDirection(Qt::RightToLeft);
+    quickEditBtn->setIconSize(kQuickEditIconSize);
+    quickEditBtn->setFocusPolicy(Qt::TabFocus);
     quickEditBtn->setCursor(Qt::PointingHandCursor);
     quickEditBtn->setToolTip(QStringLiteral("双击日期直接编辑到岗、离岗时间"));
     const QString quickEditSetting = QStringLiteral("calendar/quickEdit");
@@ -901,12 +904,11 @@ void AttendanceMainWindow::setupUI() {
         quickEditBtn->setIcon(quickEditSwitchIcon(quickEditBtn->isChecked()));
     });
     AppTheme::bindStyleSheet(quickEditBtn, QStringLiteral(
-        "QPushButton { background: ${surface}; color: ${text}; border: 1px solid ${border};"
-        " border-radius: 5px; padding: 0 10px; }"
-        "QPushButton:hover { background: ${hoverSurface}; border-color: ${hoverBorder}; }"
-        "QPushButton:checked { background: ${accentSurface}; color: ${accent}; border-color: ${selectionBorder}; }"
-        "QPushButton:checked:hover { background: ${accentHover}; }"
-        "QPushButton:focus { border-color: ${selectionBorder}; }"));
+        "QPushButton { background: transparent; color: ${text}; border: 1px solid transparent;"
+        " border-radius: 5px; padding: 0 8px; }"
+        "QPushButton:hover { background: ${hoverSurface}; }"
+        "QPushButton:pressed { background: ${subtleSurface}; }"
+        "QPushButton:focus { border-color: ${hoverBorder}; }"));
     quickEditBtn->setMinimumWidth(quickEditBtn->sizeHint().width());
     toolbarLayout->addWidget(quickEditBtn);
     toolbarLayout->addWidget(importBtn);

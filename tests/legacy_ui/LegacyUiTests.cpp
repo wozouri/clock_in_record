@@ -1228,20 +1228,24 @@ private slots:
         mode->setChecked(false);
         const auto thumbPixel = [mode](int x) {
             const auto image = mode->icon().pixmap(mode->iconSize()).toImage();
-            return image.pixelColor(x * image.width() / 32, image.height() / 2);
+            return image.pixelColor(x * image.width() / mode->iconSize().width(), image.height() / 2);
         };
         for (const bool nightMode : {false, true}) {
             AppTheme::setNightMode(nightMode);
-            QCOMPARE(thumbPixel(9), AppTheme::color(AppTheme::Color::MutedText));
+            QCOMPARE(thumbPixel(13), QColor(Qt::white));
+            QCOMPARE(thumbPixel(27), AppTheme::color(AppTheme::Color::Border));
             mode->setFocus();
             QTest::keyClick(mode, Qt::Key_Space);
             QVERIFY(mode->isChecked());
-            QCOMPARE(thumbPixel(9), AppTheme::color(AppTheme::Color::Today));
-            QCOMPARE(thumbPixel(23), QColor(Qt::white));
+            QCOMPARE(thumbPixel(13), AppTheme::color(AppTheme::Color::Today));
+            QCOMPARE(thumbPixel(27), QColor(Qt::white));
             mode->setAttribute(Qt::WA_UnderMouse, false);
             const auto image = mode->grab().toImage();
-            QCOMPARE(image.pixelColor(qRound(5 * image.devicePixelRatio()), image.height() / 2),
-                AppTheme::color(AppTheme::Color::AccentSurface));
+            const auto pixel = [&image](int x) {
+                return image.pixelColor(qRound(x * image.devicePixelRatio()), image.height() / 2);
+            };
+            QCOMPARE(pixel(5).alpha(), 0);
+            QCOMPARE(pixel(mode->width() - 31), AppTheme::color(AppTheme::Color::Today));
             QTest::keyClick(mode, Qt::Key_Space);
             QVERIFY(!mode->isChecked());
         }
