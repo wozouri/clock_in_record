@@ -18,6 +18,7 @@
 #include <QAbstractButton>
 #include <QMessageBox>
 #include <QImage>
+#include <QInputMethodEvent>
 #include <QMouseEvent>
 #include <QPropertyAnimation>
 #include <QScrollBar>
@@ -1171,6 +1172,34 @@ private slots:
         QVERIFY(AttendanceStorage::hasArrivalRecord(firstDay));
         mode->setChecked(false);
     }
+    void quickEditRejectsNonDigits() {
+        auto* calendar = m_window->m_calendar;
+        auto* mode = m_window->findChild<QPushButton*>(QStringLiteral("quickEditButton"));
+        auto* arrival = calendar->findChild<QLineEdit*>(QStringLiteral("quickArrivalTime"));
+        QVERIFY(mode && arrival);
+        mode->setChecked(true);
+        const QDate date(2026, 10, 8);
+        calendar->setCurrentPage(date.year(), date.month());
+        calendar->setSelectedDates({date});
+        QTest::keyClick(calendar, Qt::Key_Return);
+        QCOMPARE(arrival->selectedText(), QStringLiteral("09:00"));
+        QTest::keyClicks(arrival, "sad@-");
+        QCOMPARE(arrival->text(), QStringLiteral("09:00"));
+        QInputMethodEvent input;
+        input.setCommitString(QStringLiteral("中文"));
+        QCoreApplication::sendEvent(arrival, &input);
+        QCOMPARE(arrival->text(), QStringLiteral("09:00"));
+
+        arrival->selectAll();
+        arrival->insert(QStringLiteral("09:30"));
+        QCOMPARE(arrival->text(), QStringLiteral("09:30"));
+        arrival->selectAll();
+        QTest::keyClicks(arrival, "09:a30");
+        QCOMPARE(arrival->text(), QStringLiteral("0930"));
+        QTest::keyClick(arrival, Qt::Key_Return);
+        QCOMPARE(AttendanceStorage::loadRecord(date).arrivalTime, QTime(9, 30));
+        mode->setChecked(false);
+    }
     void quickEditNewRecordValidationAndCancel() {
         auto& window = *m_window;
         auto* calendar = window.m_calendar;
@@ -1190,10 +1219,10 @@ private slots:
         QTest::mouseDClick(calendar, Qt::LeftButton, Qt::NoModifier, day);
         QCOMPARE(arrival->selectedText(), QStringLiteral("08:45"));
         QCOMPARE(departure->text(), QStringLiteral("17:30"));
-        QTest::keyClicks(arrival, "99:00");
+        QTest::keyClicks(arrival, "9900");
         QTest::keyClick(arrival, Qt::Key_Return);
         QVERIFY(calendar->m_quickEditError->isVisible());
-        QCOMPARE(arrival->selectedText(), QStringLiteral("99:00"));
+        QCOMPARE(arrival->selectedText(), QStringLiteral("9900"));
         QTest::keyClicks(arrival, "1800");
         QTest::keyClick(arrival, Qt::Key_Return);
         QVERIFY(calendar->m_quickEditError->isVisible());

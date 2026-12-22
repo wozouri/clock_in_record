@@ -20,6 +20,7 @@
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPointer>
+#include <QRegularExpressionValidator>
 #include <QScreen>
 #include "ScreenLayout.h"
 #include <QTimer>
@@ -315,8 +316,12 @@ CustomCalendarWidget::CustomCalendarWidget(QWidget* parent, std::function<QDate(
     m_quickDeparture->setObjectName(QStringLiteral("quickDepartureTime"));
     m_quickArrival->setAccessibleName(QStringLiteral("到岗时间"));
     m_quickDeparture->setAccessibleName(QStringLiteral("离岗时间"));
+    auto* timeValidator = new QRegularExpressionValidator(
+        QRegularExpression(QStringLiteral("[0-9]{0,4}|[0-9]{0,2}[:：][0-9]{0,2}")), this);
     for (auto* editor : {m_quickArrival, m_quickDeparture}) {
         editor->setAlignment(Qt::AlignCenter);
+        editor->setAttribute(Qt::WA_InputMethodEnabled, false);
+        editor->setValidator(timeValidator);
         editor->setToolTip(QStringLiteral("%1（如 0930）\nTab 切换，Enter 保存，Esc 取消")
             .arg(editor->accessibleName()));
         editor->installEventFilter(this);
@@ -1089,6 +1094,12 @@ bool CustomCalendarWidget::eventFilter(QObject* watched, QEvent* event)
                     target->selectAll();
                 }
             }
+            return true;
+        }
+        // A separator is valid in the displayed time and on paste, but typing uses digits.
+        if (event->type() == QEvent::KeyPress
+            && (keyEvent->text() == QStringLiteral(":") || keyEvent->text() == QStringLiteral("："))) {
+            keyEvent->accept();
             return true;
         }
     }
