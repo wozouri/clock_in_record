@@ -84,8 +84,8 @@ cmake --build out/build/x64-RelWithDebInfo --config RelWithDebInfo
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\make_update_package.ps1 `
-  -SourceDir out\build\vs2022-RelWithDebInfo\RelWithDebInfo `
-  -Version v2026.12.15 `
+  -SourceDir out\build\local-x64-release `
+  -Version v2026.12.22 `
   -UpdatesDir D:\AttendanceUpdates
 ```
 
