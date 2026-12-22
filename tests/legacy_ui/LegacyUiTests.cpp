@@ -1106,6 +1106,8 @@ private slots:
         const QDate date(2026, 10, 9);
         QVERIFY(AttendanceStorage::trySaveRecord(date, original));
         window.refreshMonthlyView();
+        QApplication::setActiveWindow(&window);
+        calendar->setFocus();
 
         QTest::mouseDClick(calendar, Qt::LeftButton, Qt::NoModifier, calendar->departureTimeRect(date).center());
         auto* arrival = calendar->findChild<QLineEdit*>(QStringLiteral("quickArrivalTime"));
@@ -1130,6 +1132,8 @@ private slots:
         QVERIFY(saved.hasCustomSchedule);
         QVERIFY(workSchedulesEqual(saved.customSchedule, original.customSchedule));
         QCOMPARE(window.m_undoStack.size(), 1);
+        QCOMPARE(QApplication::activeWindow(), &window);
+        QCOMPARE(QApplication::focusWidget(), calendar);
         QTest::keyClick(calendar, Qt::Key_Z, Qt::ControlModifier);
         QCOMPARE(AttendanceStorage::loadRecord(date).departureTime, original.departureTime);
         QTest::mouseClick(mode, Qt::LeftButton);
