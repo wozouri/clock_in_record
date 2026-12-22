@@ -433,10 +433,13 @@ AttendanceRecord AttendanceStorage::loadRecord(const QDate& date)
 
 void AttendanceStorage::saveRecord(const QDate& date, const AttendanceRecord& record)
 {
+    trySaveRecord(date, record);
+}
+
+bool AttendanceStorage::trySaveRecord(const QDate& date, const AttendanceRecord& record)
+{
     const QSqlDatabase database = storageDatabase();
-    if (database.isOpen()) {
-        writeRecord(database, date, record);
-    }
+    return database.isOpen() && writeRecord(database, date, record);
 }
 
 void AttendanceStorage::deleteRecord(const QDate& date)

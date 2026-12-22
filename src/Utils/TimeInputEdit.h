@@ -6,6 +6,7 @@
 class TimeInputEdit : public QTimeEdit {
 public:
     explicit TimeInputEdit(QWidget* parent = nullptr);
+    static QTime parseWholeTime(const QString& input, bool* complete = nullptr);
 
 protected:
     bool event(QEvent* event) override;

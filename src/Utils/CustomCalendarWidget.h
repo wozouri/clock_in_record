@@ -7,6 +7,7 @@
 #include <QMap>
 #include <QSet>
 #include <QTextCharFormat>
+#include <QTime>
 #include <QVariantMap>
 #include <QWidget>
 #include <functional>
@@ -14,7 +15,10 @@
 class QContextMenuEvent;
 class QMouseEvent;
 class QKeyEvent;
+class QLabel;
+class QLineEdit;
 class QPaintEvent;
+class QResizeEvent;
 class QWheelEvent;
 class CalendarNoteTip;
 
@@ -35,6 +39,11 @@ public:
     bool isYearOverviewVisible() const;
     void setCurrentPage(int year, int month);
     void setYearOverviewVisible(bool visible);
+    void setQuickEditEnabled(bool enabled);
+    void beginQuickEdit(const QDate& date, const QTime& arrival, const QTime& departure,
+        bool focusDeparture);
+    void endQuickEdit();
+    void showQuickEditError(const QString& message);
 
     void setDateTextFormat(const QDate& date, const QTextCharFormat& format);
     void setCustomData(const QDate& date, const QVariantMap& value);
@@ -49,6 +58,9 @@ signals:
     void currentPageChanged(int year, int month);
     void yearOverviewVisibilityChanged(bool visible);
     void dateDoubleClicked(const QDate& date);
+    void detailedEditRequested(const QDate& date);
+    void quickEditRequested(const QDate& date, bool focusDeparture);
+    void quickEditSaveRequested(const QDate& date, const QTime& arrival, const QTime& departure);
     void copyRequested(const QDate& date);
     void deleteRequested(const QList<QDate>& dates);
     void pointerInsideChanged(bool inside);
@@ -64,6 +76,9 @@ protected:
     void contextMenuEvent(QContextMenuEvent* event) override;
     void keyPressEvent(QKeyEvent* event) override;
     void leaveEvent(QEvent* event) override;
+    void resizeEvent(QResizeEvent* event) override;
+    void hideEvent(QHideEvent* event) override;
+    bool eventFilter(QObject* watched, QEvent* event) override;
 
 private:
     friend class LegacyUiTests;
@@ -73,6 +88,8 @@ private:
     QRect weekHeaderRect() const;
     QRect gridRect() const;
     QRect cellRect(int row, int column) const;
+    QRect cellRectForDate(const QDate& date) const;
+    QRect departureTimeRect(const QDate& date) const;
     QRect yearGridRect() const;
     QRect monthPreviewRect(int month) const;
     QDate firstVisibleDate() const;
@@ -91,6 +108,8 @@ private:
     void refreshHoveredNoteTip();
     void refreshYearRecordDates();
     void paintYearOverview(QPainter& painter);
+    void positionQuickEditor();
+    void submitQuickEdit();
 
     QMap<QDate, QVariantMap> m_data;
     CalendarNoteTip* m_noteTip = nullptr;
@@ -103,6 +122,10 @@ private:
     QDate m_hoveredDate;
     QList<QDate> m_contextMenuDates;
     QDate m_dragStartDate;
+    QDate m_quickEditDate;
+    QLineEdit* m_quickArrival = nullptr;
+    QLineEdit* m_quickDeparture = nullptr;
+    QLabel* m_quickEditError = nullptr;
     QPoint m_dragStartPosition;
     QRect m_dragSelectionRect;
     Qt::KeyboardModifiers m_dragModifiers = Qt::NoModifier;
@@ -111,6 +134,7 @@ private:
     bool m_gridVisible = true;
     bool m_yearOverviewVisible = false;
     bool m_dragSelectionActive = false;
+    bool m_quickEditEnabled = false;
 };
 
 #endif // CUSTOMCALENDARWIDGET_H

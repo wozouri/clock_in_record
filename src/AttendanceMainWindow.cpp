@@ -26,6 +26,7 @@
 #include <QApplication>
 #include <QAction>
 #include <QKeySequence>
+#include <QSettings>
 #include <QTimer>
 #include <ElaContentDialog.h>
 #include <QTextBrowser>
@@ -576,23 +577,38 @@ void AttendanceMainWindow::onDateDoubleClicked(const QDate& date) {
             deleteAttendanceRecords({date});
             return;
         }
-        AttendanceRecordState afterState;
-        afterState.exists = true;
-        afterState.record = dialog.getRecord();
-
-        if (!beforeState.exists || !recordsEqual(beforeState.record, afterState.record)) {
-            applyRecordState(date, afterState);
-
-            AttendanceChange change;
-            change.date = date;
-            change.before = beforeState;
-            change.after = afterState;
-            pushHistoryEntry(QString("编辑考勤记录"), QList<AttendanceChange>{ change });
-            showStatusMessage(QString("已保存 %1 的考勤记录").arg(date.toString("yyyy-MM-dd")));
+        if (saveEditedRecord(date, beforeState, dialog.getRecord())) {
+            refreshMonthlyView();
+        } else {
+            showStatusMessage(QStringLiteral("考勤记录保存失败"), 2000);
         }
-
-        refreshMonthlyView();
     }
+}
+
+void AttendanceMainWindow::onQuickEditRequested(const QDate& date, bool focusDeparture) {
+    const auto state = captureRecordState(date);
+    if (state.exists && state.record.hasWorkTimes()) {
+        m_calendar->beginQuickEdit(date, state.record.arrivalTime, state.record.departureTime, focusDeparture);
+        return;
+    }
+
+    const WorkSchedule schedule = state.exists && state.record.hasCustomSchedule
+        ? state.record.customSchedule : AttendanceStorage::loadWorkSchedule();
+    m_calendar->beginQuickEdit(date, schedule.workStartTime, schedule.workEndTime, focusDeparture);
+}
+
+void AttendanceMainWindow::onQuickEditSaveRequested(const QDate& date, const QTime& arrival,
+    const QTime& departure) {
+    const auto before = captureRecordState(date);
+    AttendanceRecord record = before.record;
+    record.arrivalTime = arrival;
+    record.departureTime = departure;
+    if (!saveEditedRecord(date, before, record)) {
+        m_calendar->showQuickEditError(QStringLiteral("保存失败，请重试"));
+        return;
+    }
+    m_calendar->endQuickEdit();
+    refreshMonthlyView();
 }
 
 void AttendanceMainWindow::onMonthChanged() {
@@ -748,6 +764,7 @@ void AttendanceMainWindow::setupUI() {
             "QPushButton { background: ${surface}; color: ${text}; border: 1px solid ${border};"
             " border-radius: 5px; padding: 0 13px; }"
             "QPushButton:hover:enabled { background: ${hoverSurface}; border-color: ${hoverBorder}; }"
+            "QPushButton:checked { background: ${accentSurface}; color: ${accent}; border-color: ${selectionBorder}; }"
             "QPushButton:disabled { color: ${disabledText}; background: ${disabledSurface}; border-color: ${border}; }"));
         return button;
     };
@@ -850,6 +867,13 @@ void AttendanceMainWindow::setupUI() {
     separator->setFixedSize(1, 22);
     AppTheme::bindStyleSheet(separator, QStringLiteral("background: ${border};"));
     toolbarLayout->addWidget(separator);
+    auto* quickEditBtn = createToolbarButton(QStringLiteral("快速编辑"), ElaIconType::Bolt);
+    quickEditBtn->setObjectName(QStringLiteral("quickEditButton"));
+    quickEditBtn->setCheckable(true);
+    quickEditBtn->setToolTip(QStringLiteral("双击日期直接编辑到岗、离岗时间"));
+    const QString quickEditSetting = QStringLiteral("calendar/quickEdit");
+    quickEditBtn->setChecked(QSettings().value(quickEditSetting, false).toBool());
+    toolbarLayout->addWidget(quickEditBtn);
     toolbarLayout->addWidget(importBtn);
     toolbarLayout->addWidget(exportBtn);
     mainLayout->addWidget(toolbar);
@@ -859,6 +883,11 @@ void AttendanceMainWindow::setupUI() {
     m_calendar->setLocale(QLocale::Chinese);
     m_calendar->setFirstDayOfWeek(Qt::Monday);
     m_calendar->setGridVisible(true);
+    m_calendar->setQuickEditEnabled(quickEditBtn->isChecked());
+    connect(quickEditBtn, &QPushButton::toggled, m_calendar, [this, quickEditSetting](bool enabled) {
+        m_calendar->setQuickEditEnabled(enabled);
+        QSettings().setValue(quickEditSetting, enabled);
+    });
     auto* workspace = new CalendarWorkspace(m_calendar, calendarPage);
     mainLayout->addWidget(workspace, 1);
 
@@ -965,6 +994,9 @@ void AttendanceMainWindow::setupUI() {
 
     // 连接信号
     connect(m_calendar, &CustomCalendarWidget::dateDoubleClicked, this, &AttendanceMainWindow::onDateDoubleClicked);
+    connect(m_calendar, &CustomCalendarWidget::detailedEditRequested, this, &AttendanceMainWindow::onDateDoubleClicked);
+    connect(m_calendar, &CustomCalendarWidget::quickEditRequested, this, &AttendanceMainWindow::onQuickEditRequested);
+    connect(m_calendar, &CustomCalendarWidget::quickEditSaveRequested, this, &AttendanceMainWindow::onQuickEditSaveRequested);
     connect(m_calendar, &CustomCalendarWidget::selectionChanged, this, &AttendanceMainWindow::onSelectionChanged);
     connect(m_calendar, &CustomCalendarWidget::pointerInsideChanged, this, [this](bool inside) {
         m_isCalendarPointerInside = inside;
@@ -1226,6 +1258,21 @@ AttendanceMainWindow::AttendanceRecordState AttendanceMainWindow::captureRecordS
         state.record = AttendanceStorage::loadRecord(date);
     }
     return state;
+}
+
+bool AttendanceMainWindow::saveEditedRecord(const QDate& date, const AttendanceRecordState& before,
+    const AttendanceRecord& record) {
+    if (before.exists && recordsEqual(before.record, record)) {
+        return true;
+    }
+    if (!AttendanceStorage::trySaveRecord(date, record)) {
+        return false;
+    }
+
+    const AttendanceRecordState after{true, record};
+    pushHistoryEntry(QStringLiteral("编辑考勤记录"), {{date, before, after}});
+    showStatusMessage(QStringLiteral("已保存 %1 的考勤记录").arg(date.toString(QStringLiteral("yyyy-MM-dd"))));
+    return true;
 }
 
 void AttendanceMainWindow::applyRecordState(const QDate& date, const AttendanceRecordState& state) {

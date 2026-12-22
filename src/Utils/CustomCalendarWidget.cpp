@@ -1,5 +1,6 @@
 #include "CustomCalendarWidget.h"
 #include "AppTheme.h"
+#include "TimeInputEdit.h"
 #include <QKeyEvent>
 
 #include "Data/AttendanceStorage.h"
@@ -15,6 +16,7 @@
 #include <QEventLoop>
 #include <QFontMetrics>
 #include <QLabel>
+#include <QLineEdit>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPointer>
@@ -40,6 +42,41 @@ const QStringList kWeekdayNames = {
     QStringLiteral("周一"), QStringLiteral("周二"), QStringLiteral("周三"),
     QStringLiteral("周四"), QStringLiteral("周五"), QStringLiteral("周六"),
     QStringLiteral("周日")
+};
+
+struct DayCellLayout {
+    explicit DayCellLayout(const QRect& cell)
+        : card(cell.adjusted(4, 4, -4, -4)),
+          compact(card.height() < 64 || card.width() < 100),
+          enlargement(qBound(0, (card.height() - 84) / 12, 2)),
+          padding(card.height() < 84 ? 6 : 8 + enlargement),
+          markerHeight(compact ? 16 : 18 + enlargement),
+          timeFontSize(compact ? 10 : 12 + enlargement),
+          footerY(card.bottom() + 1 - padding - markerHeight)
+    {
+        const int dateSize = compact ? 20 : 22 + enlargement * 2;
+        date = QRect(card.left() + padding, card.top() + padding, dateSize, dateSize);
+        const int gap = compact ? 0 : 2;
+        const int lineHeight = timeFontSize + (compact ? 2 : 4);
+        const int timeLeft = compact ? date.right() + 7 : card.left() + padding;
+        const int timeRight = card.right() - padding - (compact ? 10 : 0);
+        const int blockHeight = lineHeight * 2 + gap;
+        const int timeTop = compact ? date.top()
+            : qMin(card.top() + (card.height() - blockHeight) / 2, footerY - blockHeight - 2);
+        arrival = QRect(timeLeft, timeTop, timeRight - timeLeft + 1, lineHeight);
+        departure = arrival.translated(0, lineHeight + gap);
+    }
+
+    QRect card;
+    bool compact;
+    int enlargement;
+    int padding;
+    int markerHeight;
+    int timeFontSize;
+    int footerY;
+    QRect date;
+    QRect arrival;
+    QRect departure;
 };
 
 class CalendarContextMenu final : public ElaMenu
@@ -264,6 +301,37 @@ CustomCalendarWidget::CustomCalendarWidget(QWidget* parent, std::function<QDate(
     setMinimumHeight(440);
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
     setAttribute(Qt::WA_OpaquePaintEvent);
+
+    m_quickEditError = new QLabel(this);
+    m_quickEditError->setAlignment(Qt::AlignCenter);
+    m_quickEditError->setAttribute(Qt::WA_TransparentForMouseEvents);
+    AppTheme::bindStyleSheet(m_quickEditError, QStringLiteral(
+        "QLabel { color: ${danger}; background: ${dangerSurface}; border-radius: 3px; font-size: 10px; }"));
+    m_quickEditError->hide();
+
+    m_quickArrival = new QLineEdit(this);
+    m_quickDeparture = new QLineEdit(this);
+    m_quickArrival->setObjectName(QStringLiteral("quickArrivalTime"));
+    m_quickDeparture->setObjectName(QStringLiteral("quickDepartureTime"));
+    m_quickArrival->setAccessibleName(QStringLiteral("到岗时间"));
+    m_quickDeparture->setAccessibleName(QStringLiteral("离岗时间"));
+    for (auto* editor : {m_quickArrival, m_quickDeparture}) {
+        editor->setAlignment(Qt::AlignCenter);
+        editor->setToolTip(QStringLiteral("%1（如 0930）\nTab 切换，Enter 保存，Esc 取消")
+            .arg(editor->accessibleName()));
+        editor->installEventFilter(this);
+        editor->hide();
+        AppTheme::bindStyleSheet(editor, QStringLiteral(
+            "QLineEdit { color: ${text}; background: ${surface}; border: 1px solid ${border};"
+            " border-radius: 3px; padding: 0; font-size: 12px; }"
+            "QLineEdit:focus { border-color: ${selectionBorder}; }"));
+        connect(editor, &QLineEdit::textChanged, m_quickEditError, &QLabel::hide);
+    }
+    connect(qApp, &QApplication::focusChanged, this, [this](QWidget*, QWidget* next) {
+        if (next && next != m_quickArrival && next != m_quickDeparture) {
+            endQuickEdit();
+        }
+    });
 }
 
 void CustomCalendarWidget::setFirstDayOfWeek(Qt::DayOfWeek dayOfWeek)
@@ -271,6 +339,7 @@ void CustomCalendarWidget::setFirstDayOfWeek(Qt::DayOfWeek dayOfWeek)
     if (m_firstDayOfWeek == dayOfWeek) {
         return;
     }
+    endQuickEdit();
     m_firstDayOfWeek = dayOfWeek;
     update();
 }
@@ -311,6 +380,7 @@ void CustomCalendarWidget::setCurrentPage(int year, int month)
         return;
     }
 
+    endQuickEdit();
     m_yearOverviewVisible = false;
     m_pageDate = requestedPage;
     m_hoveredDate = QDate();
@@ -328,6 +398,7 @@ void CustomCalendarWidget::setYearOverviewVisible(bool visible)
         return;
     }
 
+    endQuickEdit();
     m_yearOverviewVisible = visible;
     m_hoveredDate = QDate();
     m_noteTip->hideTip();
@@ -339,6 +410,90 @@ void CustomCalendarWidget::setYearOverviewVisible(bool visible)
     if (!visible) {
         emit currentPageChanged(m_pageDate.year(), m_pageDate.month());
     }
+}
+
+void CustomCalendarWidget::setQuickEditEnabled(bool enabled)
+{
+    m_quickEditEnabled = enabled;
+    if (!enabled) {
+        endQuickEdit();
+    }
+}
+
+void CustomCalendarWidget::beginQuickEdit(const QDate& date, const QTime& arrival,
+    const QTime& departure, bool focusDeparture)
+{
+    if (m_yearOverviewVisible || !isCurrentPageDate(date)) {
+        return;
+    }
+    m_quickEditDate = date;
+    m_noteTip->hideTip();
+    m_quickEditError->hide();
+    m_quickArrival->setText(arrival.toString(QStringLiteral("HH:mm")));
+    m_quickDeparture->setText(departure.toString(QStringLiteral("HH:mm")));
+    positionQuickEditor();
+    m_quickArrival->show();
+    m_quickDeparture->show();
+    auto* editor = focusDeparture ? m_quickDeparture : m_quickArrival;
+    editor->setFocus(Qt::MouseFocusReason);
+    editor->selectAll();
+    update(cellRectForDate(date));
+}
+
+void CustomCalendarWidget::endQuickEdit()
+{
+    if (!m_quickEditDate.isValid()) {
+        return;
+    }
+    const QRect cell = cellRectForDate(m_quickEditDate);
+    m_quickEditDate = QDate();
+    if (m_quickArrival->hasFocus() || m_quickDeparture->hasFocus()) {
+        setFocus(Qt::OtherFocusReason);
+    }
+    m_quickArrival->hide();
+    m_quickDeparture->hide();
+    m_quickEditError->hide();
+    update(cell);
+}
+
+void CustomCalendarWidget::showQuickEditError(const QString& message)
+{
+    m_quickEditError->setText(message);
+    m_quickEditError->show();
+}
+
+void CustomCalendarWidget::positionQuickEditor()
+{
+    const DayCellLayout layout(cellRectForDate(m_quickEditDate));
+    const QRect inner = layout.card.adjusted(2, 1, -2, -1);
+    const int fieldHeight = layout.compact ? 16 : 20;
+    const int errorHeight = 13;
+    const int top = qBound(inner.top(), layout.arrival.top(),
+        inner.bottom() + 1 - errorHeight - fieldHeight * 2 - 1);
+    const int right = qMin(inner.right(), layout.arrival.right());
+    const int left = qMax(inner.left(), qMin(layout.arrival.left(), right - 43));
+    m_quickArrival->setGeometry(left, top, right - left + 1, fieldHeight);
+    m_quickDeparture->setGeometry(left, top + fieldHeight + 1, right - left + 1, fieldHeight);
+    m_quickEditError->setGeometry(inner.left(), inner.bottom() + 1 - errorHeight,
+        inner.width(), errorHeight);
+}
+
+void CustomCalendarWidget::submitQuickEdit()
+{
+    const QTime arrival = TimeInputEdit::parseWholeTime(m_quickArrival->text());
+    const QTime departure = TimeInputEdit::parseWholeTime(m_quickDeparture->text());
+    if (!arrival.isValid() || !departure.isValid()) {
+        auto* invalid = arrival.isValid() ? m_quickDeparture : m_quickArrival;
+        invalid->setFocus(Qt::OtherFocusReason);
+        invalid->selectAll();
+        showQuickEditError(QStringLiteral("时间格式错误"));
+        return;
+    }
+    if (departure <= arrival) {
+        showQuickEditError(QStringLiteral("离岗须晚于到岗"));
+        return;
+    }
+    emit quickEditSaveRequested(m_quickEditDate, arrival, departure);
 }
 
 void CustomCalendarWidget::setDateTextFormat(const QDate& date, const QTextCharFormat& format)
@@ -519,18 +674,16 @@ void CustomCalendarWidget::paintEvent(QPaintEvent* event)
                 painter.drawRect(cell.adjusted(0, 0, -1, -1));
             }
 
-            const QRect cardRect = cell.adjusted(4, 4, -4, -4);
-            const bool compact = cardRect.height() < 64 || cardRect.width() < 100;
-            const int enlargement = qBound(0, (cardRect.height() - 84) / 12, 2);
-            const int padding = cardRect.height() < 84 ? 6 : 8 + enlargement;
-            const int dateSize = compact ? 20 : 22 + enlargement * 2;
-            const int markerHeight = compact ? 16 : 18 + enlargement;
+            const DayCellLayout layout(cell);
+            const QRect cardRect = layout.card;
+            const bool compact = layout.compact;
+            const int enlargement = layout.enlargement;
+            const int padding = layout.padding;
+            const int markerHeight = layout.markerHeight;
             const int markerWidth = 18 + enlargement * 2;
             const int markerFontSize = 11 + enlargement;
-            const int timeFontSize = compact ? 10 : 12 + enlargement;
-            const QRect dateRect(cardRect.left() + padding, cardRect.top() + padding,
-                dateSize, dateSize);
-            const int footerY = cardRect.bottom() + 1 - padding - markerHeight;
+            const QRect dateRect = layout.date;
+            const int footerY = layout.footerY;
             if (hasRecord) {
                 painter.save();
                 painter.setPen(Qt::NoPen);
@@ -597,29 +750,17 @@ void CustomCalendarWidget::paintEvent(QPaintEvent* event)
             }
             painter.restore();
 
-            if (hasRecord) {
+            if (hasRecord && date != m_quickEditDate) {
                 painter.save();
                 QFont timeFont = painter.font();
-                timeFont.setPixelSize(timeFontSize);
+                timeFont.setPixelSize(layout.timeFontSize);
                 timeFont.setBold(false);
                 painter.setFont(timeFont);
-                const int lineHeight = timeFontSize + (compact ? 2 : 4);
-                // Short rows put times beside the date instead of stacking all
-                // three sections into a height that cannot accommodate them.
-                const int timeLeft = compact ? dateRect.right() + 7 : cardRect.left() + padding;
-                const int timeRight = cardRect.right() - padding - (compact ? 10 : 0);
-                const int timeBlockHeight = lineHeight * 2 + (compact ? 0 : 2);
-                const int timeTop = compact ? dateRect.top()
-                    : qMin(cardRect.top() + (cardRect.height() - timeBlockHeight) / 2,
-                        footerY - timeBlockHeight - 2);
-                const QRect arrivalRect(timeLeft, timeTop, timeRight - timeLeft + 1, lineHeight);
-                const QRect departureRect(timeLeft, timeTop + lineHeight + (compact ? 0 : 2),
-                    arrivalRect.width(), lineHeight);
                 painter.setPen(AppTheme::color(AppTheme::Color::ArrivalText));
-                painter.drawText(arrivalRect, Qt::AlignCenter,
+                painter.drawText(layout.arrival, Qt::AlignCenter,
                     dayData.value(QStringLiteral("arrivalTime")).toString());
                 painter.setPen(AppTheme::color(AppTheme::Color::SecondaryText));
-                painter.drawText(departureRect, Qt::AlignCenter,
+                painter.drawText(layout.departure, Qt::AlignCenter,
                     dayData.value(QStringLiteral("departureTime")).toString());
                 painter.restore();
             }
@@ -675,6 +816,7 @@ void CustomCalendarWidget::paintEvent(QPaintEvent* event)
 
 void CustomCalendarWidget::mousePressEvent(QMouseEvent* event)
 {
+    endQuickEdit();
     if (event->button() != Qt::LeftButton) {
         QWidget::mousePressEvent(event);
         return;
@@ -778,7 +920,11 @@ void CustomCalendarWidget::mouseDoubleClickEvent(QMouseEvent* event)
         const QDate date = dateAt(event->pos());
         if (date.isValid() && isCurrentPageDate(date)) {
             setSingleSelection(date);
-            emit dateDoubleClicked(date);
+            if (m_quickEditEnabled) {
+                emit quickEditRequested(date, departureTimeRect(date).contains(event->pos()));
+            } else {
+                emit dateDoubleClicked(date);
+            }
             event->accept();
             return;
         }
@@ -811,6 +957,7 @@ void CustomCalendarWidget::contextMenuEvent(QContextMenuEvent* event)
         event->ignore();
         return;
     }
+    endQuickEdit();
     showContextMenu(event->pos(), event->globalPos());
     event->accept();
 }
@@ -819,7 +966,11 @@ void CustomCalendarWidget::keyPressEvent(QKeyEvent* event)
 {
     if (!m_yearOverviewVisible && m_selectedDates.size() == 1
         && (event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter || event->key() == Qt::Key_F2)) {
-        emit dateDoubleClicked(m_selectedDates.first());
+        if (m_quickEditEnabled && isCurrentPageDate(m_selectedDates.first())) {
+            emit quickEditRequested(m_selectedDates.first(), false);
+        } else {
+            emit dateDoubleClicked(m_selectedDates.first());
+        }
         event->accept();
         return;
     }
@@ -842,6 +993,49 @@ void CustomCalendarWidget::leaveEvent(QEvent* event)
         update();
     }
     QWidget::leaveEvent(event);
+}
+
+void CustomCalendarWidget::resizeEvent(QResizeEvent* event)
+{
+    QWidget::resizeEvent(event);
+    if (m_quickEditDate.isValid()) {
+        positionQuickEditor();
+    }
+}
+
+void CustomCalendarWidget::hideEvent(QHideEvent* event)
+{
+    endQuickEdit();
+    QWidget::hideEvent(event);
+}
+
+bool CustomCalendarWidget::eventFilter(QObject* watched, QEvent* event)
+{
+    if (m_quickEditDate.isValid()
+        && (watched == m_quickArrival || watched == m_quickDeparture)
+        && (event->type() == QEvent::ShortcutOverride || event->type() == QEvent::KeyPress)) {
+        auto* keyEvent = static_cast<QKeyEvent*>(event);
+        const int key = keyEvent->key();
+        const bool submit = key == Qt::Key_Return || key == Qt::Key_Enter;
+        const bool cancel = key == Qt::Key_Escape;
+        const bool switchField = key == Qt::Key_Tab || key == Qt::Key_Backtab;
+        if (submit || cancel || switchField) {
+            keyEvent->accept();
+            if (event->type() == QEvent::KeyPress) {
+                if (submit) {
+                    submitQuickEdit();
+                } else if (cancel) {
+                    endQuickEdit();
+                } else {
+                    auto* target = watched == m_quickArrival ? m_quickDeparture : m_quickArrival;
+                    target->setFocus(Qt::TabFocusReason);
+                    target->selectAll();
+                }
+            }
+            return true;
+        }
+    }
+    return QWidget::eventFilter(watched, event);
 }
 
 QRect CustomCalendarWidget::previousMonthButtonRect() const
@@ -879,6 +1073,17 @@ QRect CustomCalendarWidget::cellRect(int row, int column) const
     const int top = grid.top() + row * grid.height() / kGridRows;
     const int bottom = grid.top() + (row + 1) * grid.height() / kGridRows;
     return QRect(left, top, right - left, bottom - top);
+}
+
+QRect CustomCalendarWidget::cellRectForDate(const QDate& date) const
+{
+    const int index = firstVisibleDate().daysTo(date);
+    return cellRect(index / kGridColumns, index % kGridColumns);
+}
+
+QRect CustomCalendarWidget::departureTimeRect(const QDate& date) const
+{
+    return DayCellLayout(cellRectForDate(date)).departure;
 }
 
 QRect CustomCalendarWidget::yearGridRect() const
@@ -1020,8 +1225,7 @@ void CustomCalendarWidget::showContextMenu(const QPoint& position, const QPoint&
     QAction* copyAction = nullptr;
     QAction* editAction = nullptr;
     if (targetDates.size() == 1) {
-        editAction = contextMenu.addElaIconAction(ElaIconType::Pen,
-            deletableDates.isEmpty() ? QStringLiteral("记录考勤") : QStringLiteral("编辑记录"));
+        editAction = contextMenu.addElaIconAction(ElaIconType::Pen, QStringLiteral("详细编辑"));
         copyAction = contextMenu.addElaIconAction(ElaIconType::Clipboard, QStringLiteral("复制"));
         copyAction->setEnabled(!deletableDates.isEmpty());
         contextMenu.addSeparator();
@@ -1043,7 +1247,7 @@ void CustomCalendarWidget::showContextMenu(const QPoint& position, const QPoint&
     }
     if (selectedAction == editAction) {
         setSingleSelection(clickedDate);
-        emit dateDoubleClicked(clickedDate);
+        emit detailedEditRequested(clickedDate);
     } else if (selectedAction == copyAction) {
         emit copyRequested(targetDates.first());
     } else if (selectedAction == deleteAction) {
@@ -1193,7 +1397,7 @@ void CustomCalendarWidget::updateHoveredDate(const QPoint& position)
 
 void CustomCalendarWidget::refreshHoveredNoteTip()
 {
-    if (m_yearOverviewVisible || !m_hoveredDate.isValid()) {
+    if (m_yearOverviewVisible || m_quickEditDate.isValid() || !m_hoveredDate.isValid()) {
         m_noteTip->hideTip();
         return;
     }

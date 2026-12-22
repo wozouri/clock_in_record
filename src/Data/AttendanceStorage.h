@@ -15,6 +15,7 @@ public:
 
     static AttendanceRecord loadRecord(const QDate& date);
     static void saveRecord(const QDate& date, const AttendanceRecord& record);
+    static bool trySaveRecord(const QDate& date, const AttendanceRecord& record);
     static void deleteRecord(const QDate& date);
 
     // Tests for a saved date, including dates with only a note.

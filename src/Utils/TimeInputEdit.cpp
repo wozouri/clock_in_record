@@ -8,9 +8,7 @@
 #include <QRegularExpression>
 #include <QSignalBlocker>
 
-namespace {
-
-QTime parseWholeTime(const QString& input, bool* complete = nullptr)
+QTime TimeInputEdit::parseWholeTime(const QString& input, bool* complete)
 {
     const QString text = input.trimmed().replace(QChar(0xff1a), QLatin1Char(':'));
     static const QRegularExpression separated(QStringLiteral("^([0-9]{1,2}):([0-9]{1,2})$"));
@@ -25,8 +23,6 @@ QTime parseWholeTime(const QString& input, bool* complete = nullptr)
         return QTime(text.left(text.size() - 2).toInt(), text.right(2).toInt());
     }
     return {};
-}
-
 }
 
 TimeInputEdit::TimeInputEdit(QWidget* parent)

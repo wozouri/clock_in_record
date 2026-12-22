@@ -57,6 +57,7 @@ class LegacyUiTests : public QObject {
     Q_OBJECT
     AttendanceMainWindow* m_window = nullptr;
     QVariant m_originalTheme;
+    QVariant m_originalQuickEdit;
 private slots:
     void initTestCase() {
         QCoreApplication::setOrganizationName("AttendanceRegressionTests");
@@ -72,6 +73,8 @@ private slots:
         eApp->init();
         m_originalTheme = QSettings().value(QStringLiteral("appearance/theme"));
         QSettings().remove(QStringLiteral("appearance/theme"));
+        m_originalQuickEdit = QSettings().value(QStringLiteral("calendar/quickEdit"));
+        QSettings().remove(QStringLiteral("calendar/quickEdit"));
         AppTheme::initialize();
         initializeAppFont();
         m_window = new AttendanceMainWindow;
@@ -1083,6 +1086,104 @@ private slots:
         QTest::keyClick(&calendar, Qt::Key_F2);
         QCOMPARE(spy.size(), 2);
     }
+    void quickEditSavesOnlyTimesAndCanBeUndone() {
+        auto& window = *m_window;
+        auto* calendar = window.m_calendar;
+        auto* mode = window.findChild<QPushButton*>(QStringLiteral("quickEditButton"));
+        QVERIFY(mode);
+        QVERIFY(!mode->isChecked());
+        QTest::mouseClick(mode, Qt::LeftButton);
+        QVERIFY(QSettings().value(QStringLiteral("calendar/quickEdit")).toBool());
+        calendar->setCurrentPage(2026, 10);
+        AttendanceRecord original;
+        original.note = QStringLiteral("保留备注");
+        original.needAverageCal = false;
+        original.excludeStandardOvertime = false;
+        original.hasCustomSchedule = true;
+        original.customSchedule.workStartTime = QTime(8, 30);
+        const QDate date(2026, 10, 9);
+        QVERIFY(AttendanceStorage::trySaveRecord(date, original));
+        window.refreshMonthlyView();
+
+        QTest::mouseDClick(calendar, Qt::LeftButton, Qt::NoModifier, calendar->departureTimeRect(date).center());
+        auto* arrival = calendar->findChild<QLineEdit*>(QStringLiteral("quickArrivalTime"));
+        auto* departure = calendar->findChild<QLineEdit*>(QStringLiteral("quickDepartureTime"));
+        QVERIFY(arrival && departure);
+        QVERIFY(arrival->isVisible());
+        QVERIFY(departure->isVisible());
+        QVERIFY(QApplication::activeModalWidget() == nullptr);
+        QCOMPARE(arrival->text(), QStringLiteral("09:00"));
+        QCOMPARE(departure->selectedText(), QStringLiteral("18:00"));
+        QTest::keyClicks(departure, "1845");
+        QTest::keyClick(departure, Qt::Key_Tab);
+        QCOMPARE(arrival->selectedText(), QStringLiteral("09:00"));
+        QTest::keyClick(arrival, Qt::Key_Return);
+        QVERIFY(!arrival->isVisible());
+        const auto saved = AttendanceStorage::loadRecord(date);
+        QCOMPARE(saved.arrivalTime, original.arrivalTime);
+        QCOMPARE(saved.departureTime, QTime(18, 45));
+        QCOMPARE(saved.note, original.note);
+        QCOMPARE(saved.needAverageCal, original.needAverageCal);
+        QCOMPARE(saved.excludeStandardOvertime, original.excludeStandardOvertime);
+        QVERIFY(saved.hasCustomSchedule);
+        QVERIFY(workSchedulesEqual(saved.customSchedule, original.customSchedule));
+        QCOMPARE(window.m_undoStack.size(), 1);
+        QTest::keyClick(calendar, Qt::Key_Z, Qt::ControlModifier);
+        QCOMPARE(AttendanceStorage::loadRecord(date).departureTime, original.departureTime);
+        QTest::mouseClick(mode, Qt::LeftButton);
+        QVERIFY(!QSettings().value(QStringLiteral("calendar/quickEdit")).toBool());
+    }
+    void quickEditNewRecordValidationAndCancel() {
+        auto& window = *m_window;
+        auto* calendar = window.m_calendar;
+        auto* mode = window.findChild<QPushButton*>(QStringLiteral("quickEditButton"));
+        QVERIFY(mode);
+        mode->setChecked(true);
+        calendar->setCurrentPage(2026, 10);
+        WorkSchedule schedule;
+        schedule.workStartTime = QTime(8, 45);
+        schedule.workEndTime = QTime(17, 30);
+        AttendanceStorage::saveWorkSchedule(schedule);
+        const QDate date(2026, 10, 8);
+        const QPoint day = calendar->cellRectForDate(date).topLeft() + QPoint(18, 18);
+        auto* arrival = calendar->findChild<QLineEdit*>(QStringLiteral("quickArrivalTime"));
+        auto* departure = calendar->findChild<QLineEdit*>(QStringLiteral("quickDepartureTime"));
+        QVERIFY(arrival && departure);
+        QTest::mouseDClick(calendar, Qt::LeftButton, Qt::NoModifier, day);
+        QCOMPARE(arrival->selectedText(), QStringLiteral("08:45"));
+        QCOMPARE(departure->text(), QStringLiteral("17:30"));
+        QTest::keyClicks(arrival, "99:00");
+        QTest::keyClick(arrival, Qt::Key_Return);
+        QVERIFY(calendar->m_quickEditError->isVisible());
+        QCOMPARE(arrival->selectedText(), QStringLiteral("99:00"));
+        QTest::keyClicks(arrival, "1800");
+        QTest::keyClick(arrival, Qt::Key_Return);
+        QVERIFY(calendar->m_quickEditError->isVisible());
+        QCOMPARE(arrival->text(), QStringLiteral("1800"));
+        QVERIFY(!AttendanceStorage::hasArrivalRecord(date));
+        QTest::keyClick(arrival, Qt::Key_Escape);
+        QVERIFY(!arrival->isVisible());
+        QVERIFY(!AttendanceStorage::hasArrivalRecord(date));
+        QVERIFY(window.m_undoStack.isEmpty());
+
+        QTest::mouseDClick(calendar, Qt::LeftButton, Qt::NoModifier, day);
+        QSqlQuery query(QSqlDatabase::database("attendance-storage"));
+        QVERIFY(query.exec("PRAGMA query_only=ON"));
+        QTest::keyClick(arrival, Qt::Key_Return);
+        QVERIFY(query.exec("PRAGMA query_only=OFF"));
+        QVERIFY(arrival->isVisible());
+        QVERIFY(calendar->m_quickEditError->isVisible());
+        QVERIFY(window.m_undoStack.isEmpty());
+
+        QTest::keyClick(arrival, Qt::Key_Return);
+        QVERIFY(!arrival->isVisible());
+        QVERIFY(AttendanceStorage::hasArrivalRecord(date));
+        const auto saved = AttendanceStorage::loadRecord(date);
+        QCOMPARE(saved.arrivalTime, schedule.workStartTime);
+        QCOMPARE(saved.departureTime, schedule.workEndTime);
+        QCOMPARE(window.m_undoStack.size(), 1);
+        mode->setChecked(false);
+    }
     void calendarFitsWindowSizes_data() {
         QTest::addColumn<QSize>("windowSize");
         QTest::newRow("minimum") << QSize(1120,720);
@@ -1332,6 +1433,10 @@ private slots:
             QSettings().setValue(QStringLiteral("appearance/theme"), m_originalTheme);
         else
             QSettings().remove(QStringLiteral("appearance/theme"));
+        if (m_originalQuickEdit.isValid())
+            QSettings().setValue(QStringLiteral("calendar/quickEdit"), m_originalQuickEdit);
+        else
+            QSettings().remove(QStringLiteral("calendar/quickEdit"));
     }
 };
 int main(int argc, char** argv)
