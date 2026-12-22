@@ -414,10 +414,14 @@ void CustomCalendarWidget::setYearOverviewVisible(bool visible)
 
 void CustomCalendarWidget::setQuickEditEnabled(bool enabled)
 {
+    if (m_quickEditEnabled == enabled) {
+        return;
+    }
     m_quickEditEnabled = enabled;
     if (!enabled) {
         endQuickEdit();
     }
+    update();
 }
 
 void CustomCalendarWidget::beginQuickEdit(const QDate& date, const QTime& arrival,
@@ -570,10 +574,15 @@ void CustomCalendarWidget::paintEvent(QPaintEvent* event)
 
     QPainter painter(this);
     painter.setRenderHint(QPainter::Antialiasing);
-    painter.fillRect(rect(), AppTheme::color(AppTheme::Color::Surface));
+    const bool quickEditActive = m_quickEditEnabled && !m_yearOverviewVisible;
+    painter.fillRect(rect(), AppTheme::color(quickEditActive
+        ? AppTheme::Color::AccentSurface : AppTheme::Color::Surface));
 
     const QRect monthHeader(0, 0, width(), kMonthHeaderHeight);
-    painter.setPen(AppTheme::color(AppTheme::Color::Border));
+    if (quickEditActive) {
+        painter.fillRect(monthHeader, AppTheme::color(AppTheme::Color::AccentHover));
+    }
+    painter.setPen(AppTheme::color(quickEditActive ? AppTheme::Color::HoverBorder : AppTheme::Color::Border));
     painter.drawLine(monthHeader.bottomLeft(), monthHeader.bottomRight());
 
     const auto drawNavigationButton = [&painter](const QRect& buttonRect, bool pointsLeft, bool hovered) {
@@ -604,6 +613,19 @@ void CustomCalendarWidget::paintEvent(QPaintEvent* event)
     };
     drawNavigationButton(previousMonthButtonRect(), true, m_hoveredHeaderControl == 1);
     drawNavigationButton(nextMonthButtonRect(), false, m_hoveredHeaderControl == 2);
+
+    if (quickEditActive) {
+        painter.save();
+        QFont hintFont = painter.font();
+        hintFont.setPixelSize(12);
+        painter.setFont(hintFont);
+        painter.setPen(AppTheme::color(AppTheme::Color::Accent));
+        const QRect previousButton = previousMonthButtonRect();
+        const QRect hintRect(previousButton.right() + 12, previousButton.top(), 130, previousButton.height());
+        painter.drawText(hintRect, Qt::AlignVCenter | Qt::AlignLeft,
+            QStringLiteral("双击日期编辑时间"));
+        painter.restore();
+    }
 
     painter.save();
     QFont titleFont = painter.font();
@@ -636,7 +658,8 @@ void CustomCalendarWidget::paintEvent(QPaintEvent* event)
     }
 
     const QRect weekdayHeader = weekHeaderRect();
-    painter.fillRect(weekdayHeader, AppTheme::color(AppTheme::Color::Window));
+    painter.fillRect(weekdayHeader, AppTheme::color(quickEditActive
+        ? AppTheme::Color::AccentSurface : AppTheme::Color::Window));
     QFont weekdayFont = painter.font();
     weekdayFont.setPixelSize(width() >= 1280 && height() >= 740 ? 14 : 13);
     weekdayFont.setBold(true);
@@ -699,7 +722,7 @@ void CustomCalendarWidget::paintEvent(QPaintEvent* event)
                 painter.restore();
             }
 
-            if (hasRecord && hovered && !selected) {
+            if (hovered && !selected && (hasRecord || (quickEditActive && isCurrentMonth))) {
                 painter.setPen(QPen(AppTheme::color(AppTheme::Color::HoverBorder), 1));
                 painter.setBrush(Qt::NoBrush);
                 painter.drawRoundedRect(cardRect.adjusted(1, 1, -1, -1), 7, 7);
@@ -750,18 +773,31 @@ void CustomCalendarWidget::paintEvent(QPaintEvent* event)
             }
             painter.restore();
 
-            if (hasRecord && date != m_quickEditDate) {
+            const bool showTimeTargets = quickEditActive && isCurrentMonth && hovered;
+            if (date != m_quickEditDate && (hasRecord || showTimeTargets)) {
                 painter.save();
                 QFont timeFont = painter.font();
                 timeFont.setPixelSize(layout.timeFontSize);
                 timeFont.setBold(false);
                 painter.setFont(timeFont);
-                painter.setPen(AppTheme::color(AppTheme::Color::ArrivalText));
-                painter.drawText(layout.arrival, Qt::AlignCenter,
-                    dayData.value(QStringLiteral("arrivalTime")).toString());
-                painter.setPen(AppTheme::color(AppTheme::Color::SecondaryText));
-                painter.drawText(layout.departure, Qt::AlignCenter,
-                    dayData.value(QStringLiteral("departureTime")).toString());
+                if (showTimeTargets) {
+                    painter.setPen(AppTheme::color(AppTheme::Color::HoverBorder));
+                    painter.setBrush(AppTheme::color(AppTheme::Color::Surface));
+                    painter.drawRoundedRect(layout.arrival.adjusted(0, 0, -1, -1), 3, 3);
+                    painter.drawRoundedRect(layout.departure.adjusted(0, 0, -1, -1), 3, 3);
+                }
+                if (hasRecord) {
+                    painter.setPen(AppTheme::color(AppTheme::Color::ArrivalText));
+                    painter.drawText(layout.arrival, Qt::AlignCenter,
+                        dayData.value(QStringLiteral("arrivalTime")).toString());
+                    painter.setPen(AppTheme::color(AppTheme::Color::SecondaryText));
+                    painter.drawText(layout.departure, Qt::AlignCenter,
+                        dayData.value(QStringLiteral("departureTime")).toString());
+                } else {
+                    painter.setPen(AppTheme::color(AppTheme::Color::MutedText));
+                    painter.drawText(layout.arrival, Qt::AlignCenter, QStringLiteral("—"));
+                    painter.drawText(layout.departure, Qt::AlignCenter, QStringLiteral("—"));
+                }
                 painter.restore();
             }
 

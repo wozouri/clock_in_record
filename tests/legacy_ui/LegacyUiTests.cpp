@@ -1184,6 +1184,43 @@ private slots:
         QCOMPARE(window.m_undoStack.size(), 1);
         mode->setChecked(false);
     }
+    void quickEditHighlightsOnlyMonthView() {
+        CustomCalendarWidget calendar(nullptr, [] { return QDate(2026, 10, 1); });
+        calendar.resize(720, 480);
+        calendar.show();
+        const QPoint header(2, 2);
+        const QPoint body(2, calendar.weekHeaderRect().bottom() + 5);
+        const QDate emptyDate(2026, 10, 8);
+        const QRect departure = calendar.departureTimeRect(emptyDate);
+        const QPoint field(departure.left() + 4, departure.center().y());
+
+        for (const bool nightMode : {false, true}) {
+            AppTheme::setNightMode(nightMode);
+            const QColor surface = AppTheme::color(AppTheme::Color::Surface);
+            const QColor accentSurface = AppTheme::color(AppTheme::Color::AccentSurface);
+            const auto pixel = [&calendar](const QPoint& point) {
+                const auto image = calendar.grab().toImage();
+                return image.pixelColor(point * image.devicePixelRatio());
+            };
+            QCOMPARE(pixel(header), surface);
+            calendar.setQuickEditEnabled(true);
+            QCOMPARE(pixel(header), AppTheme::color(AppTheme::Color::AccentHover));
+            QCOMPARE(pixel(body), accentSurface);
+            QCOMPARE(pixel(field), accentSurface);
+
+            calendar.updateHoveredDate(departure.center());
+            QCOMPARE(pixel(field), surface);
+
+            calendar.setYearOverviewVisible(true);
+            QCOMPARE(pixel(header), surface);
+            QCOMPARE(pixel(body), surface);
+            calendar.setYearOverviewVisible(false);
+            QCOMPARE(pixel(body), accentSurface);
+            calendar.setQuickEditEnabled(false);
+            QCOMPARE(pixel(header), surface);
+            QCOMPARE(pixel(body), surface);
+        }
+    }
     void calendarFitsWindowSizes_data() {
         QTest::addColumn<QSize>("windowSize");
         QTest::newRow("minimum") << QSize(1120,720);
