@@ -28,6 +28,12 @@ struct AttendanceRecord {
 
     // Empty times represent a date with only a note, without attendance.
     bool hasWorkTimes() const { return arrivalTime.isValid() && departureTime.isValid(); }
+    bool endsNextDay() const { return hasWorkTimes() && departureTime < arrivalTime; }
+    QString departureDisplayText() const
+    {
+        const QString time = departureTime.toString(QStringLiteral("hh:mm"));
+        return endsNextDay() ? QStringLiteral("次日 %1").arg(time) : time;
+    }
 };
 
 struct WorkTimeResult {

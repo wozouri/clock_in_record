@@ -110,6 +110,7 @@ private:
     void refreshYearRecordDates();
     void paintYearOverview(QPainter& painter);
     void positionQuickEditor();
+    void updateQuickEditHint();
     void submitQuickEdit();
 
     QMap<QDate, QVariantMap> m_data;
@@ -127,6 +128,7 @@ private:
     QLineEdit* m_quickArrival = nullptr;
     QLineEdit* m_quickDeparture = nullptr;
     QLabel* m_quickEditError = nullptr;
+    QLabel* m_quickNextDayHint = nullptr;
     QPoint m_dragStartPosition;
     QRect m_dragSelectionRect;
     Qt::KeyboardModifiers m_dragModifiers = Qt::NoModifier;

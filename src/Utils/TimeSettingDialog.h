@@ -63,6 +63,7 @@ private:
     QWidget* m_workTimeSections[5] = {};
     QTimeEdit* m_arrivalTimeEdit = nullptr;
     QTimeEdit* m_departureTimeEdit = nullptr;
+    QLabel* m_departureTimeLabel = nullptr;
     ElaIconButton* m_noteEmojiButton = nullptr;
     ElaPlainTextEdit* m_noteEdit = nullptr;
     QLabel* m_resultValues[6] = {};

@@ -93,6 +93,46 @@ private slots:
         QVERIFY(month.dayViews.value(QDate(2026,10,1)).hasCustomSchedule);
         QVERIFY(month.dayViews.value(QDate(2026,10,1)).hasMealAllowance);
     }
+    void overnightRecordCountsOnArrivalDate_data() {
+        QTest::addColumn<QTime>("departure");
+        QTest::addColumn<int>("elapsedMinutes");
+        QTest::newRow("after midnight") << QTime(3, 0) << 19 * 60;
+        QTest::newRow("at midnight") << QTime(0, 0) << 16 * 60;
+    }
+    void overnightRecordCountsOnArrivalDate() {
+        QFETCH(QTime, departure);
+        QFETCH(int, elapsedMinutes);
+        const QDate date(2026, 10, 31);
+        AttendanceRecord record;
+        record.arrivalTime = QTime(8, 0);
+        record.departureTime = departure;
+        QVERIFY(AttendanceStorage::trySaveRecord(date, record));
+
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const QString path = directory.filePath("overnight.json");
+        QVERIFY(AttendanceJsonService::exportToJson(path).success);
+        AttendanceStorage::deleteRecord(date);
+        QCOMPARE(AttendanceJsonService::importFromLarkJson(path).importedCount, 1);
+        const auto restored = AttendanceStorage::loadRecord(date);
+        QCOMPARE(restored.arrivalTime, QTime(8, 0));
+        QCOMPARE(restored.departureTime, departure);
+        QVERIFY(restored.endsNextDay());
+
+        const auto result = WorkTimeCalculator::calculateWorkTimeResult(restored, WorkSchedule{});
+        QCOMPARE(result.actualWorkMinutes, elapsedMinutes - 90);
+        QCOMPARE(result.totalBreakMinutes, 90);
+        QCOMPARE(result.standardWorkMinutes, 8 * 60);
+        QCOMPARE(result.earlyLeaveMinutes, 0);
+        const auto month = AttendanceStatsService::buildMonthlySnapshot(2026, 10);
+        QCOMPARE(month.workDays, 1);
+        QCOMPARE(month.totalOvertimeMinutes, result.actualWorkMinutes - result.standardWorkMinutes);
+        QCOMPARE(month.mealAllowanceCount, 1);
+        QCOMPARE(month.totalEarlyLeaveMinutes, 0);
+        const auto nextMonth = AttendanceStatsService::buildMonthlySnapshot(2026, 11);
+        QCOMPARE(nextMonth.workDays, 0);
+        QCOMPARE(nextMonth.totalOvertimeMinutes, 0);
+    }
     void jsonRoundtripPreservesFlagsAndIndependentSchedule() {
         QTemporaryDir directory;
         QVERIFY(directory.isValid());

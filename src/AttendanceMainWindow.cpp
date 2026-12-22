@@ -107,7 +107,7 @@ QString recordSummaryHtml(const AttendanceRecord& record) {
         "<span style='font-size:13px; font-weight:600; color:#6a54a3;'>&#8593; %2</span>"
         "<span style='color:#9ab4ca;'>&nbsp;&nbsp;</span>%3")
         .arg(record.arrivalTime.toString("hh:mm"))
-        .arg(record.departureTime.toString("hh:mm"))
+        .arg(record.departureDisplayText())
         .arg(workdayMarker);
 }
 
@@ -120,7 +120,7 @@ QString recordTipSummary(const QDate& date, const AttendanceRecord& record) {
     return QStringLiteral("%1    %2    %3    %4")
         .arg(date.toString(QStringLiteral("yyyy.M.d")),
              record.arrivalTime.toString(QStringLiteral("hh:mm")),
-             record.departureTime.toString(QStringLiteral("hh:mm")),
+             record.departureDisplayText(),
              workdayMarker);
 }
 

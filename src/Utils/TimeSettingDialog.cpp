@@ -217,7 +217,10 @@ AttendanceRecord TimeSettingDialog::getRecord() const
 
 void TimeSettingDialog::calculateWorkTime()
 {
-    const WorkTimeResult result = WorkTimeCalculator::calculateWorkTimeResult(getRecord(), m_schedule);
+    const AttendanceRecord record = getRecord();
+    const WorkTimeResult result = WorkTimeCalculator::calculateWorkTimeResult(record, m_schedule);
+    m_departureTimeLabel->setText(record.endsNextDay()
+        ? QStringLiteral("离岗时间（次日）") : QStringLiteral("离岗时间"));
     const int values[]{result.actualWorkMinutes, result.standardWorkMinutes, result.totalBreakMinutes,
         qAbs(result.overtimeMinutes), result.lateMinutes, result.earlyLeaveMinutes};
     for (int i = 0; i < 6; ++i) m_resultValues[i]->setText(formatDuration(values[i]));
@@ -232,9 +235,9 @@ void TimeSettingDialog::saveAndClose()
             QStringLiteral("当天作息的每个时间段结束时间必须晚于开始时间。"), 2000, this, 18);
         return;
     }
-    if (record.hasWorkTimes() && record.arrivalTime >= record.departureTime) {
+    if (record.hasWorkTimes() && record.arrivalTime == record.departureTime) {
         ElaMessageBar::warning(ElaMessageBarType::Top, QStringLiteral("无法保存"),
-            QStringLiteral("离岗时间必须晚于到岗时间。"), 2000, this, 18);
+            QStringLiteral("到岗和离岗时间不能相同。"), 2000, this, 18);
         return;
     }
 
@@ -297,7 +300,9 @@ void TimeSettingDialog::setupUI()
     m_departureTimeEdit->setButtonSymbols(QAbstractSpinBox::NoButtons);
     m_departureTimeEdit->setFixedHeight(34);
     m_workTimeSections[1] = createTimeEditorRow(m_departureTimeEdit, recordGroup);
-    recordLayout->addRow(QStringLiteral("离岗时间"), m_workTimeSections[1]);
+    m_departureTimeLabel = new QLabel(QStringLiteral("离岗时间"), recordGroup);
+    m_departureTimeLabel->setBuddy(m_departureTimeEdit);
+    recordLayout->addRow(m_departureTimeLabel, m_workTimeSections[1]);
 
     auto* statisticsRow = new QWidget(recordGroup);
     m_workTimeSections[2] = statisticsRow;

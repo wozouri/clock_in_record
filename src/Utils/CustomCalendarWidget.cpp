@@ -310,6 +310,13 @@ CustomCalendarWidget::CustomCalendarWidget(QWidget* parent, std::function<QDate(
         "QLabel { color: ${danger}; background: ${dangerSurface}; border-radius: 3px; font-size: 10px; }"));
     m_quickEditError->hide();
 
+    m_quickNextDayHint = new QLabel(QStringLiteral("次日离岗"), this);
+    m_quickNextDayHint->setAlignment(Qt::AlignCenter);
+    m_quickNextDayHint->setAttribute(Qt::WA_TransparentForMouseEvents);
+    AppTheme::bindStyleSheet(m_quickNextDayHint, QStringLiteral(
+        "QLabel { color: ${accent}; background: ${accentSurface}; border-radius: 3px; font-size: 10px; }"));
+    m_quickNextDayHint->hide();
+
     m_quickArrival = new QLineEdit(this);
     m_quickDeparture = new QLineEdit(this);
     m_quickArrival->setObjectName(QStringLiteral("quickArrivalTime"));
@@ -322,7 +329,7 @@ CustomCalendarWidget::CustomCalendarWidget(QWidget* parent, std::function<QDate(
         editor->setAlignment(Qt::AlignCenter);
         editor->setAttribute(Qt::WA_InputMethodEnabled, false);
         editor->setValidator(timeValidator);
-        editor->setToolTip(QStringLiteral("%1（如 0930）\nTab 切换，Enter 保存，Esc 取消")
+        editor->setToolTip(QStringLiteral("%1（如 9:30 或 0930）\nTab 切换，Enter 保存，Esc 取消")
             .arg(editor->accessibleName()));
         editor->installEventFilter(this);
         editor->hide();
@@ -330,7 +337,7 @@ CustomCalendarWidget::CustomCalendarWidget(QWidget* parent, std::function<QDate(
             "QLineEdit { color: ${text}; background: ${surface}; border: 1px solid ${border};"
             " border-radius: 3px; padding: 0; font-size: 12px; }"
             "QLineEdit:focus { border-color: ${selectionBorder}; }"));
-        connect(editor, &QLineEdit::textChanged, m_quickEditError, &QLabel::hide);
+        connect(editor, &QLineEdit::textChanged, this, &CustomCalendarWidget::updateQuickEditHint);
     }
     connect(qApp, &QApplication::focusChanged, this, [this](QWidget*, QWidget* next) {
         if (next && next != m_quickArrival && next != m_quickDeparture) {
@@ -437,10 +444,10 @@ void CustomCalendarWidget::beginQuickEdit(const QDate& date, const QTime& arriva
     }
     m_quickEditDate = date;
     m_noteTip->hideTip();
-    m_quickEditError->hide();
     m_quickArrival->setText(arrival.toString(QStringLiteral("HH:mm")));
     m_quickDeparture->setText(departure.toString(QStringLiteral("HH:mm")));
     positionQuickEditor();
+    updateQuickEditHint();
     m_quickArrival->show();
     m_quickDeparture->show();
     auto* editor = focusDeparture ? m_quickDeparture : m_quickArrival;
@@ -463,11 +470,13 @@ void CustomCalendarWidget::endQuickEdit()
     m_quickArrival->hide();
     m_quickDeparture->hide();
     m_quickEditError->hide();
+    m_quickNextDayHint->hide();
     update(cell);
 }
 
 void CustomCalendarWidget::showQuickEditError(const QString& message)
 {
+    m_quickNextDayHint->hide();
     m_quickEditError->setText(message);
     m_quickEditError->show();
 }
@@ -477,15 +486,24 @@ void CustomCalendarWidget::positionQuickEditor()
     const DayCellLayout layout(cellRectForDate(m_quickEditDate));
     const QRect inner = layout.card.adjusted(2, 1, -2, -1);
     const int fieldHeight = layout.compact ? 16 : 20;
-    const int errorHeight = 13;
+    const int hintHeight = 13;
     const int top = qBound(inner.top(), layout.arrival.top(),
-        inner.bottom() + 1 - errorHeight - fieldHeight * 2 - 1);
+        inner.bottom() + 1 - hintHeight - fieldHeight * 2 - 1);
     const int right = qMin(inner.right(), layout.arrival.right());
     const int left = qMax(inner.left(), qMin(layout.arrival.left(), right - 43));
     m_quickArrival->setGeometry(left, top, right - left + 1, fieldHeight);
     m_quickDeparture->setGeometry(left, top + fieldHeight + 1, right - left + 1, fieldHeight);
-    m_quickEditError->setGeometry(inner.left(), inner.bottom() + 1 - errorHeight,
-        inner.width(), errorHeight);
+    const QRect hintRect(inner.left(), inner.bottom() + 1 - hintHeight, inner.width(), hintHeight);
+    m_quickEditError->setGeometry(hintRect);
+    m_quickNextDayHint->setGeometry(hintRect);
+}
+
+void CustomCalendarWidget::updateQuickEditHint()
+{
+    m_quickEditError->hide();
+    const QTime arrival = TimeInputEdit::parseWholeTime(m_quickArrival->text());
+    const QTime departure = TimeInputEdit::parseWholeTime(m_quickDeparture->text());
+    m_quickNextDayHint->setVisible(arrival.isValid() && departure.isValid() && departure < arrival);
 }
 
 void CustomCalendarWidget::submitQuickEdit()
@@ -499,8 +517,8 @@ void CustomCalendarWidget::submitQuickEdit()
         showQuickEditError(QStringLiteral("时间格式错误"));
         return;
     }
-    if (departure <= arrival) {
-        showQuickEditError(QStringLiteral("离岗须晚于到岗"));
+    if (departure == arrival) {
+        showQuickEditError(QStringLiteral("到离岗时间相同"));
         return;
     }
     emit quickEditSaveRequested(m_quickEditDate, arrival, departure);
@@ -1095,12 +1113,6 @@ bool CustomCalendarWidget::eventFilter(QObject* watched, QEvent* event)
                     target->selectAll();
                 }
             }
-            return true;
-        }
-        // A separator is valid in the displayed time and on paste, but typing uses digits.
-        if (event->type() == QEvent::KeyPress
-            && (keyEvent->text() == QStringLiteral(":") || keyEvent->text() == QStringLiteral("："))) {
-            keyEvent->accept();
             return true;
         }
     }

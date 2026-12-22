@@ -1195,9 +1195,47 @@ private slots:
         QCOMPARE(arrival->text(), QStringLiteral("09:30"));
         arrival->selectAll();
         QTest::keyClicks(arrival, "09:a30");
-        QCOMPARE(arrival->text(), QStringLiteral("0930"));
+        QCOMPARE(arrival->text(), QStringLiteral("09:30"));
         QTest::keyClick(arrival, Qt::Key_Return);
         QCOMPARE(AttendanceStorage::loadRecord(date).arrivalTime, QTime(9, 30));
+        mode->setChecked(false);
+    }
+    void quickEditSavesOvernightTimes() {
+        auto* calendar = m_window->m_calendar;
+        auto* mode = m_window->findChild<QPushButton*>(QStringLiteral("quickEditButton"));
+        auto* arrival = calendar->findChild<QLineEdit*>(QStringLiteral("quickArrivalTime"));
+        auto* departure = calendar->findChild<QLineEdit*>(QStringLiteral("quickDepartureTime"));
+        QVERIFY(mode && arrival && departure);
+        mode->setChecked(true);
+        const QDate date(2026, 10, 31);
+        calendar->setCurrentPage(date.year(), date.month());
+        calendar->setSelectedDates({date});
+        QTest::keyClick(calendar, Qt::Key_Return);
+        QTest::keyClicks(arrival, "8:00");
+        QTest::keyClick(arrival, Qt::Key_Tab);
+        QTest::keyClicks(departure, "3:00");
+        QVERIFY(calendar->m_quickNextDayHint->isVisible());
+        QTest::keyClick(departure, Qt::Key_Return);
+        const auto record = AttendanceStorage::loadRecord(date);
+        QCOMPARE(record.arrivalTime, QTime(8, 0));
+        QCOMPARE(record.departureTime, QTime(3, 0));
+        QVERIFY(record.endsNextDay());
+        QVERIFY(!AttendanceStorage::hasArrivalRecord(date.addDays(1)));
+        QCOMPARE(calendar->m_data.value(date).value(QStringLiteral("departureTime")).toString(),
+            QStringLiteral("次日 03:00"));
+
+        QTest::keyClick(calendar, Qt::Key_Return);
+        QTest::keyClick(arrival, Qt::Key_Tab);
+        QTest::keyClicks(departure, "0:00");
+        QTest::keyClick(departure, Qt::Key_Return);
+        QCOMPARE(AttendanceStorage::loadRecord(date).departureTime, QTime(0, 0));
+
+        TimeSettingDialog dialog(date, WorkSchedule{}, m_window);
+        QCOMPARE(dialog.m_departureTimeEdit->time(), QTime(0, 0));
+        QCOMPARE(dialog.m_departureTimeLabel->text(), QStringLiteral("离岗时间（次日）"));
+        QSignalSpy accepted(&dialog, &QDialog::accepted);
+        dialog.saveAndClose();
+        QCOMPARE(accepted.size(), 1);
         mode->setChecked(false);
     }
     void quickEditNewRecordValidationAndCancel() {
@@ -1223,10 +1261,10 @@ private slots:
         QTest::keyClick(arrival, Qt::Key_Return);
         QVERIFY(calendar->m_quickEditError->isVisible());
         QCOMPARE(arrival->selectedText(), QStringLiteral("9900"));
-        QTest::keyClicks(arrival, "1800");
+        QTest::keyClicks(arrival, "1730");
         QTest::keyClick(arrival, Qt::Key_Return);
         QVERIFY(calendar->m_quickEditError->isVisible());
-        QCOMPARE(arrival->text(), QStringLiteral("1800"));
+        QCOMPARE(arrival->text(), QStringLiteral("1730"));
         QVERIFY(!AttendanceStorage::hasArrivalRecord(date));
         QTest::keyClick(arrival, Qt::Key_Escape);
         QVERIFY(!arrival->isVisible());

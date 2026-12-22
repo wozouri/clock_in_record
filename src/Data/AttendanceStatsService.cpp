@@ -50,12 +50,14 @@ MonthlyAttendanceSnapshot AttendanceStatsService::buildMonthlySnapshot(int year,
             dayView.needAverageCal = record.needAverageCal;
             dayView.hasWorkTimes = record.hasWorkTimes();
             dayView.arrivalText = record.arrivalTime.toString("hh:mm");
-            dayView.departureText = record.departureTime.toString("hh:mm");
+            dayView.departureText = record.departureDisplayText();
             dayView.hasNote = !record.note.trimmed().isEmpty();
             dayView.hasCustomSchedule = record.hasCustomSchedule;
             dayView.note = record.note.trimmed();
-            dayView.hasMealAllowance = record.hasWorkTimes() && record.departureTime >= (record.hasCustomSchedule
-                ? record.customSchedule.mealAllowanceTime : schedule.mealAllowanceTime);
+            const QTime mealTime = record.hasCustomSchedule
+                ? record.customSchedule.mealAllowanceTime : schedule.mealAllowanceTime;
+            dayView.hasMealAllowance = record.hasWorkTimes()
+                && (record.endsNextDay() || record.departureTime >= mealTime);
 
             if (record.hasWorkTimes()) {
                 if (record.needAverageCal) ++snapshot.workDays;
