@@ -627,9 +627,10 @@ void CustomCalendarWidget::paintEvent(QPaintEvent* event)
         painter.setFont(hintFont);
         painter.setPen(AppTheme::color(AppTheme::Color::Accent));
         const QRect previousButton = previousMonthButtonRect();
-        const QRect hintRect(previousButton.right() + 12, previousButton.top(), 160, previousButton.height());
-        painter.drawText(hintRect, Qt::AlignVCenter | Qt::AlignLeft,
-            QStringLiteral("双击编辑 · 方向键换日期"));
+        const QString hint = QStringLiteral("双击 / Enter 编辑 · 方向键换日期");
+        const QRect hintRect(previousButton.right() + 12, previousButton.top(),
+            painter.fontMetrics().horizontalAdvance(hint), previousButton.height());
+        painter.drawText(hintRect, Qt::AlignVCenter | Qt::AlignLeft, hint);
         painter.restore();
     }
 
