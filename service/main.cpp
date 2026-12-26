@@ -1,6 +1,7 @@
 #include <QCoreApplication>
 #include "BackupStore.h"
 #include "SyncStore.h"
+#include "MacPublisher.h"
 #include <QDate>
 #include <QDateTime>
 #include <QDir>
@@ -197,6 +198,7 @@ public:
         app().setLogPath(QDir(exeDirPath()).filePath(QStringLiteral("logs")).toStdString());
         app().setLogLevel(trantor::Logger::kInfo);
         app().setThreadNum(1);
+        registerMacPublisher(m_config.root, QDir(exeDirPath()).filePath("publisher.pem"));
         app().registerHandler("/health", [this](const HttpRequestPtr& request,
                                            std::function<void(const HttpResponsePtr&)>&& callback) {
             Q_UNUSED(request);

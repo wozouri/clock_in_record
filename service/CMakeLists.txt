@@ -12,9 +12,11 @@ endif()
 
 find_package(Qt${QT_VERSION_MAJOR} REQUIRED COMPONENTS Core)
 find_package(Drogon CONFIG REQUIRED)
+find_package(OpenSSL REQUIRED COMPONENTS Crypto)
 
 add_executable(${PROJECT_NAME}
     main.cpp
+    MacPublisher.cpp
     SyncStore.cpp
     BackupStore.cpp
     BackupStore.h
@@ -29,6 +31,7 @@ target_include_directories(${PROJECT_NAME} PRIVATE ../src)
 target_link_libraries(${PROJECT_NAME}
     Qt${QT_VERSION_MAJOR}::Core
     Drogon::Drogon
+    OpenSSL::Crypto
 )
 
 if(WIN32)

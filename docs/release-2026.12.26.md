@@ -11,6 +11,9 @@ Windows 客户端仍为 v2026.12.22。Windows 服务端源代码已支持双平�
 
 ## Windows 服务部署交接
 
+更新到 main 最新服务后优先使用[签名发布接口](mac-publisher.md)，Windows 只需部署服务和公钥。
+以下为旧服务手动部署备选步骤。
+
 1. 在 Windows 拉取 main，使用 [构建和联调说明](windows-lan-sync.md) 编译并测试
    AttendanceUpdateService.exe。先备份、停止旧服务，再更新服务程序和依赖，保留原 ini、
    备份目录、同步目录与 Windows 下载文件。**这次不需要运行 Windows 发包脚本。**
