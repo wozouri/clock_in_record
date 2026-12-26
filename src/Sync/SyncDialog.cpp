@@ -75,7 +75,7 @@ void showSyncDialog(QWidget* parent, SyncClient* client)
     auto* address = new QLineEdit;
     address->setObjectName("syncServer");
     address->setText(client->linked() ? client->endpoint().toString()
-        : QStringLiteral("https://%1:47981").arg(UpdateChecker::updateServiceHost()));
+        : UpdateChecker::updateServiceBaseUrl());
     address->setPlaceholderText(QStringLiteral("同步服务器地址"));
     layout->addWidget(address);
     auto* pairing = row();

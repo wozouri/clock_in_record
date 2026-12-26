@@ -103,7 +103,7 @@ void SyncClient::forget()
 void SyncClient::pair(QUrl server, QString code)
 {
     if (running || linked()) return;
-    if (!validServer(server)) return report(tr("请输入完整的服务器地址，例如 https://host:47981"));
+    if (!validServer(server)) return report(tr("请输入完整的服务器地址，例如 http://host:47980"));
     if (!code.isEmpty() && !QRegularExpression("\\A[0-9]{6}\\z").match(code).hasMatch())
         return report(tr("请输入六位配对码"));
     url = server;

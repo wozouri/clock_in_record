@@ -36,7 +36,12 @@ Drogon 的 vcpkg。Windows 继续使用仓库中的 Ela SDK。构建目录为
 
 先备份现有程序目录、updateservice.ini、备份和数据目录。首次测试可用独立目录的服务副本，
 只运行一个写入同一同步目录的进程。配置文件放在 AttendanceUpdateService.exe 旁边。
-旧安装器会保留原配置，需要手动增加 [sync] 段。保留原 [service] 段和备份路径。
+新版默认允许 HTTP，客户端首次配对沿用更新服务地址和端口，已保存的同步地址不变。
+旧安装器保留原配置，已有 `[sync]` 下的 `allowHttp=false` 会继续生效。需要 HTTP 时改为
+`allowHttp=true` 并重启服务。v2026.12.26 公证包请手填 `http://服务器IP:47980`。
+HTTP 会明文传输凭证、配对码和考勤，请用防火墙限制为可信局域网。
+
+如需强制 HTTPS，可参考以下配置，保留原 [service] 段和备份路径。
 
 ```ini
 [service]
@@ -62,17 +67,14 @@ root=D:/AttendanceSync
   测试副本应使用不同端口和独立的数据目录。停止测试进程后再部署正式服务。
   正式替换前停止 Windows 服务，保留原配置，更新程序和依赖后再启动。
 - 用 `curl.exe https://实际主机名:47981/health` 确认返回 ok，不要关闭证书校验。
-  同步接口使用 POST /api/sync/v1。默认配置没有启用 TLS 监听，明文同步会被拒绝。
-- 如仅在可信隔离测试网临时试用 HTTP，可省略 TLS 三项并显式设置
-  `allowHttp=true`，两端填写 `http://服务器IP:47980`。这会明文传输凭证、配对码和考勤，
-  仅用测试数据。切回 HTTPS 时撤销测试凭证并重新配对。
+  同步接口使用 POST /api/sync/v1。默认未启用 TLS 监听。
 
 ## 3. 两端配对
 
 1. 首次合并前，关闭程序并分别备份两端的 attendance.db 和配置。Windows 位于
    `%APPDATA%\MyCompany\AttendanceApp`，Mac 位于
    `~/Library/Application Support/MyCompany/AttendanceApp`。
-2. 建议在已有完整数据的电脑上打开「设置 → 多设备同步」，输入 HTTPS 地址，
+2. 建议在已有完整数据的电脑上打开「设置 → 多设备同步」，核对同步地址，
    点击「创建同步空间」，等到显示已同步。
 3. 点击「添加设备」。配对码为 6 位数字，5 分钟有效，成功后立即失效。
    重新生成会替换同一空间的旧码，服务重启也会清空配对码。

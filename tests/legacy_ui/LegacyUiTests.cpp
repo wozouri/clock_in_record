@@ -125,7 +125,8 @@ private slots:
             auto* server = dialog->findChild<QLineEdit*>("syncServer");
             auto* code = dialog->findChild<QLineEdit*>("syncCode");
             auto* join = dialog->findChild<QPushButton*>("primary");
-            QVERIFY(server && server->text().startsWith("https://"));
+            QVERIFY(server);
+            QCOMPARE(server->text(), QStringLiteral("http://127.0.0.1:9"));
             QVERIFY(code && join && !join->isEnabled());
             code->setText("01234");
             QVERIFY(!join->isEnabled());

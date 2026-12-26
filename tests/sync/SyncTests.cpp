@@ -136,9 +136,8 @@ private slots:
         QFile ini(serverDir.filePath("updateservice.ini"));
         QVERIFY(ini.open(QIODevice::WriteOnly));
         ini.write("[service]\nhost=127.0.0.1\nport=" + QByteArray::number(port) + "\n[sync]\n");
-        if (tlsDir.isEmpty()) {
-            ini.write("allowHttp=true\n");
-        } else {
+        if (!tlsDir.isEmpty()) {
+            ini.write("allowHttp=false\n");
             const auto prefix = tlsDir.toUtf8() + "/";
             ini.write("tlsPort=" + QByteArray::number(tlsPort) + "\ncertificate=" + prefix
                 + "server.crt\nprivateKey=" + prefix + "server.key\n");

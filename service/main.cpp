@@ -67,7 +67,7 @@ struct ServiceConfig {
     QString backupRoot;
     QString syncRoot, certificate, privateKey;
     quint16 tlsPort = 0;
-    bool allowSyncHttp = false;
+    bool allowSyncHttp = true;
 };
 
 QString resolveUpdateRoot()
@@ -99,7 +99,7 @@ ServiceConfig loadConfig()
     config.tlsPort = settings.value("sync/tlsPort", 0).toUInt();
     config.certificate = settings.value("sync/certificate").toString();
     config.privateKey = settings.value("sync/privateKey").toString();
-    config.allowSyncHttp = settings.value("sync/allowHttp", false).toBool();
+    config.allowSyncHttp = settings.value("sync/allowHttp", true).toBool();
     return config;
 }
 
