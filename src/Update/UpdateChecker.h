@@ -6,6 +6,8 @@
 #include <QSaveFile>
 #include <QString>
 #include <QUrl>
+#include <QTemporaryDir>
+#include <memory>
 
 class QNetworkAccessManager;
 class QNetworkReply;
@@ -71,6 +73,10 @@ private:
     UpdateReleaseInfo m_releaseInfo;
     QString m_packagePath;
     QString m_tempDirectory;
+#ifdef Q_OS_MACOS
+    std::unique_ptr<QTemporaryDir> m_downloadDirectory;
+    std::unique_ptr<QTemporaryDir> m_staging;
+#endif
     bool m_userInitiated = false;
     bool m_downloadInProgress = false;
     bool m_failureReported = false;

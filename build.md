@@ -77,4 +77,26 @@ open build/mac/AttendanceApp.app
 ```
 
 原生界面测试需要已登录的图形桌面。开发版静态链接 Ela，运行时仍需要本机 Qt。
-默认关闭服务端构建和 Windows 更新检查，客户端可继续连接现有备份服务。
+默认关闭服务端构建。Mac 客户端只检查 macos-arm64 清单。
+
+## Mac 正式发布
+
+以仓库根目录为工作目录。先完成发布回归、提交、推送和注释标签核对，遵循 AGENTS.md。
+macOS 26、arm64、Qt 5.15.19、Xcode Command Line Tools，PATH 中需有 qmake、cmake、ninja。
+使用与本地开发构建相同的、已适配 macOS 的外部 Ela SDK。
+原始 Windows SDK 无法替代该依赖。设置 APPFUSION_ROOT，使用全新的构建和输出目录。
+本仓库不分发外部 SDK 的源码或补丁。
+
+```bash
+cmake -S . -B build/release-arm64 -G Ninja -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=26.0 \
+  -DCMAKE_PREFIX_PATH="$(qmake -query QT_INSTALL_PREFIX)" -DELA_SOURCE_DIR="$APPFUSION_ROOT/third_party/ElaWidgetTools/ElaWidgetTools" \
+  -DBUILD_UPDATE_SERVICE=OFF -DBUILD_TESTING=OFF
+cmake --build build/release-arm64 --target AttendanceApp
+export MAC_SIGN_IDENTITY='Developer ID Application: Shenzhen Luban System Technology Co., Ltd (DPG2R9596A)'
+export MAC_NOTARY_PROFILE='luban-notary'
+scripts/package-macos.sh build/release-arm64 build/distribution --release
+```
+
+本机试包省略 --release，仅做临时签名，不生成正式清单。首次发布参见
+[Windows 分发步骤](docs/release-2026.12.26.md)。发布脚本不会上传 Windows 服务器。

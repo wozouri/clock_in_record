@@ -70,7 +70,7 @@ root=D:/AttendanceSync
 ## 3. 两端配对
 
 1. 首次合并前，关闭程序并分别备份两端的 attendance.db 和配置。Windows 位于
-   `%APPDATA%\\MyCompany\\AttendanceApp`，Mac 位于
+   `%APPDATA%\MyCompany\AttendanceApp`，Mac 位于
    `~/Library/Application Support/MyCompany/AttendanceApp`。
 2. 建议在已有完整数据的电脑上打开「设置 → 多设备同步」，输入 HTTPS 地址，
    点击「创建同步空间」，等到显示已同步。

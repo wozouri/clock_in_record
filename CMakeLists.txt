@@ -1,5 +1,10 @@
 ﻿cmake_minimum_required(VERSION 3.16)
-project(AttendanceApp VERSION 2026.12.22 LANGUAGES CXX)
+if(CMAKE_HOST_APPLE)
+    set(ATTENDANCE_VERSION 2026.12.26)
+else()
+    set(ATTENDANCE_VERSION 2026.12.22)
+endif()
+project(AttendanceApp VERSION ${ATTENDANCE_VERSION} LANGUAGES CXX)
 
 # 设置C++标准
 set(CMAKE_CXX_STANDARD 17)

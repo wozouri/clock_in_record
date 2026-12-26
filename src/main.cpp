@@ -7,6 +7,14 @@
 #include "Utils/ScreenLayout.h"
 
 #include <QApplication>
+#include <QFile>
+#include <QDir>
+#include <QRegularExpression>
+#include <QTimer>
+#ifdef Q_OS_MACOS
+#include <QSqlDatabase>
+#include <QSslSocket>
+#endif
 #include <QDateTime>
 #include <QFont>
 #include <QIcon>
@@ -51,6 +59,15 @@ int main(int argc, char* argv[])
     app.setOrganizationName("MyCompany");
     app.setApplicationVersion(QStringLiteral(ATTENDANCE_APP_VERSION));
 
+#ifdef Q_OS_MACOS
+    if (app.arguments().contains("--check-bundle")) {
+        // Release smoke test without opening the user's database or contacting the LAN.
+        auto db = QSqlDatabase::addDatabase("QSQLITE", "bundle-check");
+        db.setDatabaseName(":memory:");
+        if (!db.open() || app.windowIcon().isNull() || !QSslSocket::supportsSsl()) return 2;
+        return QFileInfo(QDir(app.applicationDirPath()).filePath("../Helpers/AttendanceUpdater")).isExecutable() ? 0 : 3;
+    }
+#endif
     SingleInstanceGuard instance(
         QStandardPaths::writableLocation(QStandardPaths::AppDataLocation));
     const auto startResult = instance.start();
@@ -97,6 +114,19 @@ int main(int argc, char* argv[])
 #endif
     });
     window.show();
-
+#ifdef Q_OS_MACOS
+    // Only acknowledge after SQLite, the window and the GUI event loop are ready.
+    const QRegularExpression updateArg(QStringLiteral("^--attendance-updated=(\\.attendance-update-[A-Za-z0-9]{6})$"));
+    for (const auto& arg : app.arguments()) {
+        const auto match = updateArg.match(arg);
+        if (!match.hasMatch()) continue;
+        QTimer::singleShot(1200, &window, [stage = match.captured(1)] {
+            QDir parent(QCoreApplication::applicationDirPath());
+            if (!parent.cdUp() || !parent.cdUp() || !parent.cdUp()) return;
+            QFile marker(parent.filePath(stage + "/started"));
+            marker.open(QIODevice::WriteOnly | QIODevice::NewOnly);
+        });
+    }
+#endif
     return app.exec();
 }

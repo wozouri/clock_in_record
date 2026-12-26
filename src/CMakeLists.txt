@@ -65,6 +65,14 @@ target_link_libraries(${PROJECT_NAME}
 )
 
 if(APPLE)
+    add_executable(AttendanceUpdater ../macos/Updater.cpp)
+    target_compile_definitions(AttendanceUpdater PRIVATE INSTALLED_VERSION="${PROJECT_VERSION}")
+    add_dependencies(${PROJECT_NAME} AttendanceUpdater)
+    set_property(TARGET ${PROJECT_NAME} APPEND PROPERTY LINK_DEPENDS "$<TARGET_FILE:AttendanceUpdater>")
+    add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_BUNDLE_CONTENT_DIR:${PROJECT_NAME}>/Helpers"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:AttendanceUpdater>"
+            "$<TARGET_BUNDLE_CONTENT_DIR:${PROJECT_NAME}>/Helpers/AttendanceUpdater" VERBATIM)
     target_sources(${PROJECT_NAME} PRIVATE "${CMAKE_SOURCE_DIR}/src/Utils/MacWindow.mm")
     target_link_libraries(${PROJECT_NAME} "-framework AppKit")
     set(MAC_ICON "${RESOURCE_DIR}/Icons/Attendance.icns")

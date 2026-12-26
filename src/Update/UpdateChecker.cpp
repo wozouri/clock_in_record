@@ -15,6 +15,7 @@
 #include <QNetworkReply>
 #include <QNetworkRequest>
 #include <QProcess>
+#include <QRegularExpression>
 #include <QSettings>
 #include <QStandardPaths>
 #include <QTimer>
@@ -173,20 +174,29 @@ QNetworkReply* UpdateChecker::createGetReply(const QUrl& url)
 {
     QNetworkRequest request(url);
     request.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
+#ifdef Q_OS_MACOS
+        QNetworkRequest::ManualRedirectPolicy);
+#else
         QNetworkRequest::NoLessSafeRedirectPolicy);
+#endif
     request.setRawHeader("Cache-Control", "no-cache");
     return m_network->get(request);
 }
 
 void UpdateChecker::checkForUpdates(bool userInitiated)
 {
+    if (m_checkReply && userInitiated) m_userInitiated = true;
     if (m_downloadInProgress || m_checkReply != nullptr) {
         return;
     }
     m_userInitiated = userInitiated;
     QUrl requestUrl = m_baseUrl.resolved(QUrl(QStringLiteral("/api/client/release")));
     QUrlQuery query;
+#ifdef Q_OS_MACOS
+    query.addQueryItem(QStringLiteral("target"), QStringLiteral("macos-arm64"));
+#else
     query.addQueryItem(QStringLiteral("target"), QStringLiteral("windows-x86_64"));
+#endif
     requestUrl.setQuery(query);
 
     m_checkReply = createGetReply(requestUrl);
@@ -222,8 +232,17 @@ void UpdateChecker::handleCheckReply(QNetworkReply* reply, bool userInitiated)
     const QString downloadPath = payload.value(QStringLiteral("downloadUrl")).toString().trimmed();
     info.sha256 = payload.value(QStringLiteral("sha256")).toString().trimmed();
 
+#ifdef Q_OS_MACOS
+    // Legacy servers return the Windows manifest even for unknown targets.
+    static const QRegularExpression zipPath(QStringLiteral("\\A/packages/[a-zA-Z0-9_.-]+\\.zip\\z"));
+    const bool validDownloadPath = payload["target"].toString() == QStringLiteral("macos-arm64")
+        && zipPath.match(downloadPath).hasMatch();
+    if (userInitiated && statusCode == 200 && payload["target"].toString() != "macos-arm64")
+        info.errorMessage = QStringLiteral("当前服务未提供 Mac 更新清单。");
+#else
     const bool validDownloadPath = downloadPath.startsWith(QLatin1Char('/'))
         && !downloadPath.startsWith(QStringLiteral("//"));
+#endif
     if (info.available && (!attendance::isValidClientVersion(info.version) || !validDownloadPath
             || !isValidSha256Digest(info.sha256))) {
         info.available = false;
@@ -262,7 +281,30 @@ void UpdateChecker::cancelDownload()
 
 void UpdateChecker::startDownload()
 {
+    if (m_downloadInProgress) return;
+    m_failureReported = false;
+#ifdef Q_OS_MACOS
+    if (!m_releaseInfo.available || !m_releaseInfo.isNewer || m_checkReply) {
+        abortWithError(QStringLiteral("没有可安装的 Mac 更新，请重新检查。"));
+        return;
+    }
+    QDir bundle(QCoreApplication::applicationDirPath());
+    bundle.cdUp();
+    bundle.cdUp();
+    if (!bundle.dirName().endsWith(".app") || !bundle.cdUp()) {
+        abortWithError(QStringLiteral("请从已安装的工时簿应用中更新。"));
+        return;
+    }
+    m_staging.reset(new QTemporaryDir(bundle.filePath(".attendance-update-XXXXXX")));
+    if (!m_staging->isValid()) {
+        abortWithError(QStringLiteral("应用目录不可写，请将工时簿安装到有写入权限的应用程序目录，或手动下载安装。"));
+        return;
+    }
+    m_downloadDirectory.reset(new QTemporaryDir);
+    m_tempDirectory = m_downloadDirectory->path();
+#else
     m_tempDirectory = tempUpdateDirectory();
+#endif
     if (m_tempDirectory.isEmpty() || !QDir().mkpath(m_tempDirectory)) {
         abortWithError(QStringLiteral("无法创建更新临时目录。"));
         return;
@@ -291,6 +333,13 @@ void UpdateChecker::startDownload()
         if (data.isEmpty()) {
             return;
         }
+#ifdef Q_OS_MACOS
+        if (m_bytesWritten + data.size() > 512LL * 1024 * 1024) {
+            m_downloadReply->setProperty("attendanceWriteFailed", true);
+            m_downloadReply->abort();
+            return;
+        }
+#endif
         if (m_packageFile.write(data) != data.size()) {
             m_downloadReply->setProperty("attendanceWriteFailed", true);
             m_downloadReply->abort();
@@ -388,6 +437,38 @@ void UpdateChecker::verifyPackage()
 
 void UpdateChecker::extractPackage()
 {
+#ifdef Q_OS_MACOS
+    emit downloadProgress(100);
+    const auto helper = QDir(QCoreApplication::applicationDirPath()).absoluteFilePath("../Helpers/AttendanceUpdater");
+    const QString folder = QFileInfo(m_staging->path()).fileName();
+    const QString version = m_releaseInfo.version.mid(1);
+    auto* process = new QProcess(this);
+    connect(process, &QProcess::errorOccurred, this, [this, process](QProcess::ProcessError error) {
+        if (error == QProcess::FailedToStart) {
+            process->deleteLater();
+            abortWithError(QStringLiteral("无法启动 Mac 更新组件，请重新下载安装。"));
+        }
+    });
+    connect(process, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), this,
+        [this, process, folder, version, helper](int code, QProcess::ExitStatus status) {
+            process->deleteLater();
+            m_downloadDirectory.reset();
+            if (status != QProcess::NormalExit || code != 0) {
+                m_staging.reset();
+                abortWithError(QStringLiteral("更新包解压、签名或公证检查失败，已保留原版本。"));
+                return;
+            }
+            if (!QProcess::startDetached(helper, {"apply", folder, version,
+                    QString::number(QCoreApplication::applicationPid())}, QDir::tempPath())) {
+                m_staging.reset();
+                abortWithError(QStringLiteral("无法启动更新，已保留原版本。"));
+                return;
+            }
+            m_staging->setAutoRemove(false);
+            emit applyReady(m_releaseInfo.version);
+        });
+    process->start(helper, {"prepare", folder, version, m_packagePath});
+#else
     const QString extractDir = QDir(m_tempDirectory).filePath(QStringLiteral("extract-%1")
                                                                      .arg(m_releaseInfo.version));
     QDir(extractDir).removeRecursively();
@@ -417,8 +498,10 @@ void UpdateChecker::extractPackage()
     m_extractProcess->start(QStringLiteral("powershell.exe"),
         {QStringLiteral("-NoProfile"), QStringLiteral("-NonInteractive"),
             QStringLiteral("-Command"), command});
+#endif
 }
 
+#ifndef Q_OS_MACOS
 void UpdateChecker::launchApplyScript(const QString& extractDir)
 {
     const QString installDir = QCoreApplication::applicationDirPath();
@@ -482,6 +565,8 @@ void UpdateChecker::launchApplyScript(const QString& extractDir)
     m_downloadInProgress = false;
     emit applyReady(m_releaseInfo.version);
 }
+
+#endif
 
 void UpdateChecker::abortWithError(const QString& message)
 {

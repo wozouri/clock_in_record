@@ -156,6 +156,10 @@ private:
     QList<AttendanceHistoryEntry> m_undoStack;
     QList<AttendanceHistoryEntry> m_redoStack;
 
+#ifdef Q_OS_MACOS
+    QAction* m_macUpdateAction = nullptr;
+    QAction* m_macInstallAction = nullptr;
+#endif
     UpdateChecker* m_updateChecker = nullptr;
     BackupClient* m_backupClient = nullptr;
     QWidget* m_updateToolsHost = nullptr;

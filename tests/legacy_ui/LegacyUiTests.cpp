@@ -352,11 +352,11 @@ private slots:
         QTest::newRow("new-version") << QStringLiteral("v2099.01.01") << true << 200;
         QTest::newRow("current-version") << QCoreApplication::applicationVersion() << false << 200;
         QTest::newRow("service-error") << QString() << false << 503;
+#ifdef Q_OS_MACOS
+        QTest::newRow("legacy-windows-manifest") << QStringLiteral("v2027.01.01") << false << 200;
+#endif
     }
     void startupChecksForUpdatesAndNotifies() {
-#ifdef Q_OS_MACOS
-        QSKIP("The update server currently distributes Windows packages only");
-#endif
         bool dedicatedRun = false;
         for (const auto& argument : QCoreApplication::arguments()) {
             if (argument.startsWith(QStringLiteral("startupChecksForUpdatesAndNotifies")))
@@ -367,6 +367,7 @@ private slots:
         QFETCH(QString, version);
         QFETCH(bool, newer);
         QFETCH(int, status);
+        const bool legacy = qstrcmp(QTest::currentDataTag(), "legacy-windows-manifest") == 0;
         QTcpServer server;
         QVERIFY(server.listen(QHostAddress::LocalHost));
         int requests = 0;
@@ -380,7 +381,7 @@ private slots:
                 ++requests;
                 request = received;
                 const QByteArray body = QJsonDocument(QJsonObject{
-                    {"available", true}, {"version", version}, {"notes", QStringLiteral("启动检测")},
+                    {"target", legacy ? "" : "macos-arm64"}, {"available", true}, {"version", version}, {"notes", QStringLiteral("启动检测")},
                     {"downloadUrl", "/packages/test.zip"}, {"sha256", QString(64, 'a')}
                 }).toJson(QJsonDocument::Compact);
                 socket->write("HTTP/1.1 " + QByteArray::number(status)
@@ -403,10 +404,16 @@ private slots:
         window.show();
         QTRY_VERIFY_WITH_TIMEOUT(finished, 6000);
         QCOMPARE(requests, 1);
+#ifdef Q_OS_MACOS
+        QVERIFY(request.startsWith("GET /api/client/release?target=macos-arm64 "));
+        QCOMPARE(window.m_macInstallAction->isVisible(), newer);
+        QVERIFY(window.m_macUpdateAction->isEnabled());
+#else
         QVERIFY(request.startsWith("GET /api/client/release?target=windows-x86_64 "));
+        QCOMPARE(window.m_updateIndicatorButton->isVisible(), newer);
+#endif
         QVERIFY(!manual);
         QCOMPARE(window.m_hasAvailableUpdate, newer);
-        QCOMPARE(window.m_updateIndicatorButton->isVisible(), newer);
         QCOMPARE(window.findChildren<ElaMessageBar*>().size(), newer ? 1 : 0);
         QVERIFY(!window.findChild<ElaContentDialog*>());
         if (newer) {

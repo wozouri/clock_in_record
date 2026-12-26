@@ -432,9 +432,7 @@ AttendanceMainWindow::AttendanceMainWindow(QWidget* parent) : ElaWindow(parent) 
     updateNavigationBarAppearance();
 
     m_updateChecker = new UpdateChecker(this);
-#ifndef Q_OS_MACOS
     setupUpdateUi();
-#endif
     setupBackupUi();
     auto* sync = new SyncClient(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation),
         QSqlDatabase::database("attendance-storage"), this);
@@ -1122,7 +1120,7 @@ void AttendanceMainWindow::setupUI() {
                 m_backupClient->setEndpoint(QUrl(UpdateChecker::updateServiceBaseUrl()));
             }
 #ifdef Q_OS_MACOS
-            showStatusMessage(QStringLiteral("已保存备份服务器地址"));
+            showStatusMessage(QStringLiteral("已保存更新和备份服务器地址"));
 #else
             showStatusMessage(QStringLiteral("更新服务器已更新"));
 #endif
@@ -1848,7 +1846,13 @@ void AttendanceMainWindow::setupBackupUi()
 }
 
 void AttendanceMainWindow::setupUpdateUi() {
-
+#ifdef Q_OS_MACOS
+    auto* help = menuBar()->addMenu(QStringLiteral("帮助"));
+    m_macUpdateAction = help->addAction(QStringLiteral("检查更新…"), this, &AttendanceMainWindow::onCheckForUpdatesClicked);
+    m_macUpdateAction->setMenuRole(QAction::NoRole);
+    m_macInstallAction = help->addAction(QStringLiteral("安装更新…"), this, &AttendanceMainWindow::showUpdateConfirmDialog);
+    m_macInstallAction->setVisible(false);
+#else
     m_updateToolsHost = new QWidget(this);
     m_updateToolsHost->setFixedHeight(48);
     auto* toolsLayout = new QHBoxLayout(m_updateToolsHost);
@@ -1907,6 +1911,7 @@ void AttendanceMainWindow::setupUpdateUi() {
         this, &AttendanceMainWindow::onCheckForUpdatesClicked);
     connect(m_updateIndicatorButton, &ElaIconButton::clicked,
         this, &AttendanceMainWindow::showUpdateConfirmDialog);
+#endif
     connect(m_updateChecker, &UpdateChecker::checkFinished,
         this, &AttendanceMainWindow::onUpdateCheckFinished);
     connect(m_updateChecker, &UpdateChecker::downloadProgress,
@@ -1917,7 +1922,12 @@ void AttendanceMainWindow::setupUpdateUi() {
         this, &AttendanceMainWindow::onUpdateFailed);
 
     // 重启后读取"待更新"标记，提示本次更新已完成。
+#ifdef Q_OS_MACOS
+    const QString pendingVersion = QCoreApplication::arguments().filter("--attendance-updated=").isEmpty()
+        ? QString() : QCoreApplication::applicationVersion();
+#else
     const QString pendingVersion = UpdateChecker::takePendingUpdateVersion();
+#endif
     if (!pendingVersion.isEmpty()) {
         QTimer::singleShot(600, this, [this, pendingVersion] {
             ElaMessageBar::success(ElaMessageBarType::Top, QStringLiteral("更新"),
@@ -2087,18 +2097,39 @@ void AttendanceMainWindow::finishSettingsPageTransition() {
 }
 
 void AttendanceMainWindow::onCheckForUpdatesClicked() {
+#ifdef Q_OS_MACOS
+    if (m_updateChecker->isDownloadInProgress()) return;
+    m_macUpdateAction->setEnabled(false);
+#else
     if (!m_updateCheckButton || m_updateChecker->isDownloadInProgress()) {
         return;
     }
     m_updateCheckButton->setEnabled(false);
+#endif
     m_updateChecker->checkForUpdates(true);
 }
 
 void AttendanceMainWindow::onUpdateCheckFinished(const UpdateReleaseInfo& info, bool userInitiated) {
+#ifdef Q_OS_MACOS
+    m_macUpdateAction->setEnabled(true);
+#else
     m_updateCheckButton->setEnabled(true);
+#endif
     const bool newlyAvailable = !m_hasAvailableUpdate || m_availableUpdate.version != info.version;
     m_availableUpdate = info;
     m_hasAvailableUpdate = info.available && info.isNewer;
+#ifdef Q_OS_MACOS
+    m_macInstallAction->setVisible(m_hasAvailableUpdate);
+    if (m_hasAvailableUpdate) {
+        m_macInstallAction->setText(QStringLiteral("安装更新 %1…").arg(info.version));
+        if (userInitiated) {
+            showUpdateConfirmDialog();
+        } else if (newlyAvailable) {
+            ElaMessageBar::success(ElaMessageBarType::Top, QStringLiteral("检查更新"),
+                QStringLiteral("发现新版本 %1，可在“帮助”菜单中安装。").arg(info.version), 6000, this);
+        }
+    }
+#else
     m_updateIndicatorButton->setVisible(m_hasAvailableUpdate);
     if (m_hasAvailableUpdate) {
         m_updateIndicatorButton->setToolTip(
@@ -2109,6 +2140,7 @@ void AttendanceMainWindow::onUpdateCheckFinished(const UpdateReleaseInfo& info, 
                 6000, this);
         }
     }
+#endif
     else if (userInitiated) {
         if (!info.errorMessage.isEmpty()) {
             ElaMessageBar::warning(ElaMessageBarType::Top, QStringLiteral("检查更新"),
@@ -2180,6 +2212,12 @@ void AttendanceMainWindow::showUpdateConfirmDialog() {
     if (!m_hasAvailableUpdate || m_updateChecker->isDownloadInProgress()) {
         return;
     }
+#ifdef Q_OS_MACOS
+    if (m_workScheduleSettingsPage->hasPendingChanges() || m_calendar->hasQuickEdit()) {
+        showStatusMessage(QStringLiteral("请先完成当前编辑，再安装更新。"));
+        return;
+    }
+#endif
     auto* dialog = new ElaContentDialog(this);
     dialog->setObjectName(QStringLiteral("updateConfirmDialog"));
     dialog->setAttribute(Qt::WA_DeleteOnClose);
@@ -2264,7 +2302,11 @@ void AttendanceMainWindow::showUpdateConfirmDialog() {
 
 void AttendanceMainWindow::startUpdateDownload() {
     // 无边框置顶下载弹窗，样式与 LUBAN 客户端更新一致。
-    auto* progressDialog = new QDialog(nullptr);
+    class DownloadDialog final : public QDialog {
+    public:
+        void reject() override {} // Use the explicit cancel button, never dismiss during installation.
+    };
+    auto* progressDialog = new DownloadDialog;
     progressDialog->setWindowTitle(QStringLiteral("客户端更新"));
     progressDialog->setWindowModality(Qt::ApplicationModal);
     progressDialog->setWindowFlags(Qt::Dialog | Qt::FramelessWindowHint
@@ -2333,7 +2375,12 @@ void AttendanceMainWindow::onUpdateDownloadProgress(int percent) {
         m_updateProgressBar->setPercent(percent);
     }
     if (m_updateStatusLabel != nullptr) {
-        m_updateStatusLabel->setText(QStringLiteral("正在下载客户端更新... %1%").arg(percent));
+        if (percent == 100) {
+            m_updateStatusLabel->setText(QStringLiteral("正在验证应用签名与公证…"));
+            if (auto* cancel = m_updateProgressDialog->findChild<QPushButton*>()) cancel->setEnabled(false);
+        } else {
+            m_updateStatusLabel->setText(QStringLiteral("正在下载客户端更新... %1%").arg(percent));
+        }
     }
 }
 
@@ -2351,7 +2398,7 @@ void AttendanceMainWindow::onUpdateFailed(const QString& message) {
 
 void AttendanceMainWindow::closeUpdateProgressDialog() {
     if (m_updateProgressDialog != nullptr) {
-        m_updateProgressDialog->close();
+        m_updateProgressDialog->accept();
         m_updateProgressDialog->deleteLater();
         m_updateProgressDialog = nullptr;
         m_updateProgressBar = nullptr;

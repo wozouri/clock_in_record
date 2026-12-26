@@ -227,11 +227,7 @@ WorkScheduleSettingsPage::WorkScheduleSettingsPage(QWidget* parent)
     scheduleLayout->addWidget(mealAllowanceGroup);
     scheduleLayout->addStretch();
 
-#ifdef Q_OS_MACOS
-    auto* updateGroup = new ElaGroupBox(QStringLiteral("备份服务"), settingsPanel);
-#else
     auto* updateGroup = new ElaGroupBox(QStringLiteral("更新服务"), settingsPanel);
-#endif
     AppTheme::bindStyleSheet(updateGroup, workGroup);
     auto* updateLayout = new QGridLayout(updateGroup);
     updateLayout->setContentsMargins(20, 22, 20, 20);
@@ -249,11 +245,7 @@ WorkScheduleSettingsPage::WorkScheduleSettingsPage(QWidget* parent)
     updateLayout->addWidget(m_updateServerHostEdit, 1, 0);
     updateLayout->addWidget(createFieldLabel(QStringLiteral("端口"), updateGroup), 0, 1);
     updateLayout->addWidget(m_updateServerPortEdit, 1, 1);
-#ifdef Q_OS_MACOS
-    auto* serviceHint = new QLabel(QStringLiteral("用于上传和下载本机备份"), updateGroup);
-#else
     auto* serviceHint = new QLabel(QStringLiteral("检查更新和本机备份共用此地址"), updateGroup);
-#endif
     serviceHint->setWordWrap(true);
     AppTheme::bindStyleSheet(serviceHint, QStringLiteral("color: ${mutedText}; background: transparent;"));
     updateLayout->addWidget(serviceHint, 2, 0, 1, 2);
@@ -424,11 +416,7 @@ void WorkScheduleSettingsPage::saveWorkSchedule()
         || serverAddress.protocol() != QAbstractSocket::IPv4Protocol
         || !portValid || portValue == 0 || portValue > 65535) {
         QMessageBox::warning(this, QStringLiteral("无法保存"),
-#ifdef Q_OS_MACOS
-            QStringLiteral("备份服务器需要填写有效的 IPv4 地址和端口。"));
-#else
             QStringLiteral("更新服务器需要填写有效的 IPv4 地址和端口。"));
-#endif
         return;
     }
 
