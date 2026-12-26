@@ -1,5 +1,6 @@
 <RCC>
     <qresource prefix="/download">
+        <file>download.html</file>
         <file alias="logo.svg">../resources/Icons/logo.svg</file>
     </qresource>
 </RCC>

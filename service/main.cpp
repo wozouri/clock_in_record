@@ -204,13 +204,11 @@ public:
         }, {Get});
         app().registerHandler("/", [this](const HttpRequestPtr& request,
                                      std::function<void(const HttpResponsePtr&)>&& callback) {
-            Q_UNUSED(request);
-            callback(downloadPageResponse());
+            callback(downloadPageResponse(QString::fromStdString(request->getHeader("user-agent"))));
         }, {Get});
         app().registerHandler("/index.html", [this](const HttpRequestPtr& request,
                                                std::function<void(const HttpResponsePtr&)>&& callback) {
-            Q_UNUSED(request);
-            callback(downloadPageResponse());
+            callback(downloadPageResponse(QString::fromStdString(request->getHeader("user-agent"))));
         }, {Get});
         app().registerHandler("/assets/logo.svg", [this](const HttpRequestPtr& request,
                                                    std::function<void(const HttpResponsePtr&)>&& callback) {
@@ -220,9 +218,16 @@ public:
         }, {Get});
         app().registerHandler("/api/client/release", [this](const HttpRequestPtr& request,
                                                        std::function<void(const HttpResponsePtr&)>&& callback) {
-            Q_UNUSED(request);
-            callback(fileBodyResponse(QDir(m_config.root).filePath(QStringLiteral("manifest.json")),
-                QStringLiteral("application/json; charset=utf-8")));
+            const auto target = request->getParameter("target");
+            if (!target.empty() && target != "windows-x86_64" && target != "macos-arm64") {
+                callback(textResponse(k400BadRequest, QStringLiteral(R"({"available":false})"), "application/json"));
+                return;
+            }
+            const bool mac = target == "macos-arm64";
+            auto response = mac ? macReleaseResponse() :
+                fileBodyResponse(QDir(m_config.root).filePath("manifest.json"), "application/json; charset=utf-8");
+            response->addHeader("Cache-Control", "no-store");
+            callback(response);
         }, {Get});
         app().registerHandler("/packages/{1}", [this](const HttpRequestPtr& request,
                                                  std::function<void(const HttpResponsePtr&)>&& callback,
@@ -350,42 +355,62 @@ private:
         return textResponse(drogon::k200OK, QString::fromUtf8(file.readAll()), contentType);
     }
 
-    drogon::HttpResponsePtr downloadPageResponse() const
+    QJsonObject release(bool mac) const
     {
-        QJsonObject manifest;
-        QFile manifestFile(QDir(m_config.root).filePath(QStringLiteral("manifest.json")));
-        if (manifestFile.open(QIODevice::ReadOnly)) {
-            QJsonParseError parseError;
-            const QJsonDocument document = QJsonDocument::fromJson(manifestFile.readAll(), &parseError);
-            if (parseError.error == QJsonParseError::NoError && document.isObject()) {
-                manifest = document.object();
-            }
+        const QDir root(m_config.root);
+        QFile file(root.filePath(mac ? "manifest-macos.json" : "manifest.json"));
+        if (!file.open(QIODevice::ReadOnly)) return {};
+        auto manifest = QJsonDocument::fromJson(file.readAll()).object();
+        const auto validFile = [&](const QString& key, const QString& prefix, const QString& suffix) {
+            const QString path = manifest.value(key).toString();
+            const QString name = path.mid(prefix.size());
+            const QFileInfo info(root.filePath(path.mid(1)));
+            return path.startsWith(prefix) && isSafeArtifactName(name)
+                && name.endsWith(suffix, Qt::CaseInsensitive) && info.isFile() && !info.isSymLink();
+        };
+        if (!manifest["available"].toBool() || !isReleaseVersion(manifest["version"].toString())
+            || !validFile("downloadUrl", "/packages/", ".zip")) return {};
+        if (mac) {
+            static const QRegularExpression digest("^[a-fA-F0-9]{64}$");
+            if (manifest["target"].toString() != "macos-arm64"
+                || !digest.match(manifest["sha256"].toString()).hasMatch()
+                || !validFile("installerUrl", "/installers/", ".dmg")) return {};
+        } else if (!validFile("installerUrl", "/installers/", ".exe")) {
+            manifest.remove("installerUrl");
         }
+        return manifest;
+    }
 
-        const QString version = manifest.value(QStringLiteral("version")).toString().trimmed();
-        const QString packageUrl = manifest.value(QStringLiteral("downloadUrl")).toString().trimmed();
-        const QString packageName = packageUrl.mid(QStringLiteral("/packages/").size());
-        const bool hasPackage = manifest.value(QStringLiteral("available")).toBool()
-            && isReleaseVersion(version) && packageUrl.startsWith(QStringLiteral("/packages/"))
-            && isSafeArtifactName(packageName)
-            && QFileInfo(QDir(m_config.root).filePath(QStringLiteral("packages/") + packageName)).isFile();
+    drogon::HttpResponsePtr macReleaseResponse() const
+    {
+        auto manifest = release(true);
+        if (manifest.isEmpty()) manifest = {{"available", false}, {"target", "macos-arm64"}};
+        return textResponse(drogon::k200OK, QString::fromUtf8(QJsonDocument(manifest).toJson(QJsonDocument::Compact)),
+                            "application/json; charset=utf-8");
+    }
 
-        const QString installerUrl = manifest.value(QStringLiteral("installerUrl")).toString().trimmed();
-        const QString installerName = installerUrl.mid(QStringLiteral("/installers/").size());
-        const bool hasInstaller = hasPackage && installerUrl.startsWith(QStringLiteral("/installers/"))
-            && isSafeArtifactName(installerName)
-            && QFileInfo(QDir(m_config.root).filePath(QStringLiteral("installers/") + installerName)).isFile();
-
-        const QString releaseSection = hasPackage
-            ? QStringLiteral("<span class=\"version\">%1</span><a class=\"download\" href=\"%2\">下载 Windows 客户端</a>")
-                  .arg(version.toHtmlEscaped(), (hasInstaller ? installerUrl : packageUrl).toHtmlEscaped())
-            : QStringLiteral("<span class=\"unavailable\">暂无可下载版本</span>");
-        const QString page = QStringLiteral(R"(<!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>工时簿 - Windows 客户端下载</title><style>
-:root{color:#182b43;background:#f6f8fb;font-family:"Microsoft YaHei","Segoe UI",sans-serif}*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center}main{width:min(100%,480px);padding:28px}header{display:flex;align-items:center;gap:11px;color:#1b4f80;font-size:15px;font-weight:700}header img{width:34px;height:34px}.content{display:flex;align-items:center;gap:20px;margin-top:44px;padding:22px 0;border-top:1px solid #dbe4ec;border-bottom:1px solid #dbe4ec}.version{color:#203b57;font-size:20px;font-weight:700}.download{display:inline-flex;align-items:center;justify-content:center;min-height:42px;margin-left:auto;padding:0 18px;background:#1769aa;border:1px solid #0f5c9b;border-radius:5px;color:#fff;font-size:14px;font-weight:700;text-decoration:none}.download:hover{background:#0f5c9b}.unavailable{color:#65778a;font-size:14px}@media(max-width:420px){main{padding:22px 20px}.content{align-items:stretch;flex-direction:column;gap:16px}.download{margin-left:0}}
-</style></head><body><main><header><img src="/assets/logo.svg" alt="工时簿"><span>工时簿</span></header><section class="content">%1</section></main></body></html>)").arg(releaseSection);
-        return textResponse(drogon::k200OK, page, QStringLiteral("text/html; charset=utf-8"));
+    drogon::HttpResponsePtr downloadPageResponse(const QString& agent) const
+    {
+        const auto card = [this, &agent](bool mac) {
+            const auto manifest = release(mac);
+            const QString name = mac ? "macOS" : "Windows";
+            const auto url = manifest.value("installerUrl").toString(manifest.value("downloadUrl").toString());
+            const bool recommended = !url.isEmpty() && (mac
+                ? agent.contains("Macintosh") && !agent.contains("Mobile") : agent.contains("Windows NT"));
+            const auto action = url.isEmpty() ? QStringLiteral("<span class='unavailable'>暂无可下载版本</span>")
+                : QStringLiteral("<a class='download' href='%1'>下载 %2 客户端</a>").arg(url.toHtmlEscaped(), name);
+            return QStringLiteral("<section class='%1'><h2>%2%3</h2><p>%4</p><span class='version'>%5</span>%6</section>")
+                .arg(recommended ? "recommended" : "", name, recommended ? QStringLiteral("<small>推荐</small>") : QString(),
+                    mac ? QStringLiteral("Apple Silicon · macOS 26.0 或更高版本") : QStringLiteral("Windows 10 / 11 · x64"),
+                    manifest.value("version").toString(QStringLiteral("尚未发布")).toHtmlEscaped(), action);
+        };
+        QFile page(":/download/download.html");
+        if (!page.open(QIODevice::ReadOnly)) return textResponse(drogon::k500InternalServerError, "Missing page", "text/plain");
+        auto response = textResponse(drogon::k200OK, QString::fromUtf8(page.readAll()).arg(card(false), card(true)),
+                                     "text/html; charset=utf-8");
+        response->addHeader("Vary", "User-Agent");
+        response->addHeader("Cache-Control", "no-store");
+        return response;
     }
 
     void serveArtifact(const drogon::HttpRequestPtr& request,

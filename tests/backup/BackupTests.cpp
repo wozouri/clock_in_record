@@ -107,6 +107,45 @@ private slots:
         startServer();
     }
 
+    void platformReleases()
+    {
+        const QDir updates(m_serverDirectory.filePath("updates"));
+        auto put = [&](const QString& name, const QByteArray& data) {
+            QFile file(updates.filePath(name));
+            return file.open(QIODevice::WriteOnly) && file.write(data) == data.size();
+        };
+        auto get = [&](const QString& path) { return http("GET", path, {}, {}); };
+        const QString api = "/api/client/release";
+        const QString mac = api + "?target=macos-arm64";
+        const QByteArray windows = R"({"available":true,"version":"v2026.12.22","downloadUrl":"/packages/win.zip","installerUrl":"/installers/win.exe"})";
+        QVERIFY(put("manifest.json", windows));
+        QVERIFY(put("packages/win.zip", "win"));
+        QVERIFY(put("installers/win.exe", "setup"));
+        QCOMPARE(get(api).body, windows);
+        QCOMPARE(get(api + "?target=windows-x86_64").body, windows);
+        QCOMPARE(get(api + "?target=unsupported").status, 400);
+        QCOMPARE(get(mac).status, 200);
+        QVERIFY(!QJsonDocument::fromJson(get(mac).body).object()["available"].toBool());
+        QVERIFY(put("manifest-macos.json", windows));
+        QVERIFY(!get(mac).body.contains("win.zip"));
+        QJsonObject payload{{"target","macos-arm64"},{"available",true},{"version","v2026.12.26"},
+            {"downloadUrl","/packages/client.zip"},{"sha256",QString(64,'a')},{"installerUrl","/installers/client.dmg"}};
+        QVERIFY(put("manifest-macos.json",QJsonDocument(payload).toJson()));
+        QVERIFY(put("packages/client.zip","zip"));
+        QVERIFY(!QJsonDocument::fromJson(get(mac).body).object()["available"].toBool());
+        QVERIFY(put("installers/client.dmg","disk"));
+        QCOMPARE(QJsonDocument::fromJson(get(mac).body).object(),payload);
+        const auto page = get("/").body;
+        QVERIFY(page.contains("/installers/client.dmg") && page.contains("/installers/win.exe"));
+        QVERIFY(page.contains("v2026.12.26") && page.contains("v2026.12.22"));
+        QCOMPARE(get("/installers/client.dmg").body,QByteArray("disk"));
+        QCOMPARE(get("/packages/client.zip").body,QByteArray("zip"));
+        payload["installerUrl"] = "/installers/../client.dmg";
+        QVERIFY(put("manifest-macos.json",QJsonDocument(payload).toJson()));
+        QVERIFY(!get("/index.html").body.contains("client.dmg"));
+        QCOMPARE(get(api).body, windows);
+    }
+
     void completeDatabaseSnapshot()
     {
         WorkSchedule schedule;

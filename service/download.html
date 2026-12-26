@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>下载工时簿</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f4f7fc;color:#172f49;font:15px/1.6 -apple-system,"Segoe UI","Microsoft YaHei",sans-serif}
+main{max-width:760px;margin:auto;padding:clamp(48px,14vh,160px) 24px 48px}
+header{display:flex;gap:10px;align-items:center;font-size:19px;font-weight:650}
+header img{width:46px}
+h1{font-size:clamp(30px,5vw,42px);margin:36px 0 4px;letter-spacing:-.03em}
+p{color:#516981;margin:0 0 28px}
+.options{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:18px}
+section{padding:26px;background:white;border:1px solid #dce5ef;border-radius:18px;box-shadow:0 5px 18px #17386006}
+h2{display:flex;justify-content:space-between;align-items:center;margin:0;font-size:24px}
+small{color:#12685e;background:#e1f5ef;border-radius:6px;padding:2px 9px;font-size:12px}
+.recommended{border-color:#4283be}
+.version{font-variant-numeric:tabular-nums;color:#42617d;display:block;margin:18px 0 12px}
+.download,.unavailable{display:block;text-align:center;font-weight:600;border-radius:9px;padding:11px}
+.download{color:white;background:#1769aa;text-decoration:none}
+.download:hover{background:#10568e}
+.unavailable{color:#60758a;background:#eef3f8}
+footer{font-size:13px;color:#577088;margin-top:22px}
+</style></head><body><main>
+<header><img src="/assets/logo.svg" alt="">工时簿</header>
+<h1>下载桌面客户端</h1><p>记录每日工时，查看加班与餐补统计。在同一局域网内，可以配对同步两台电脑的考勤。</p>
+<div class="options">%1%2</div>
+<footer>Mac 安装方法：打开 DMG，将工时簿拖入“应用程序”文件夹，再从那里启动。</footer>
+</main></body></html>
