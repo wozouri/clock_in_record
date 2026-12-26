@@ -23,6 +23,10 @@ SingleInstanceGuard::SingleInstanceGuard(const QString& dataDirectory, QObject* 
     m_serverName = QStringLiteral("AttendanceApp-")
         + QString::fromLatin1(QCryptographicHash::hash(identity.toUtf8(),
             QCryptographicHash::Sha256).toHex());
+#ifdef Q_OS_MACOS
+    // Darwin 的 sockaddr_un 只有 104 字节，系统临时目录还会占用约 50 字节。
+    m_serverName = QStringLiteral("att-") + m_serverName.right(32);
+#endif
     // 长时间运行的活进程不能仅因锁文件较旧而失去所有权。
     m_lock.setStaleLockTime(0);
     m_server.setSocketOptions(QLocalServer::UserAccessOption);

@@ -29,7 +29,8 @@ TimeInputEdit::TimeInputEdit(QWidget* parent)
     : QTimeEdit(parent)
 {
     setWrapping(true);
-    setToolTip(QStringLiteral("全选后可直接输入时间，如 08:59、8:59、0859 或 859；支持 Ctrl+V 粘贴。"));
+    setToolTip(QStringLiteral("全选后可直接输入时间，如 08:59、8:59、0859 或 859；支持 %1 粘贴。")
+        .arg(QKeySequence(QKeySequence::Paste).toString(QKeySequence::NativeText)));
     connect(this, &QTimeEdit::timeChanged, this, [this] { m_wholeTimeInput = false; });
 }
 

@@ -20,10 +20,20 @@ target_link_libraries(legacy_ui_tests PRIVATE Qt${QT_VERSION_MAJOR}::Core Qt${QT
 if(MSVC)
     target_compile_options(legacy_ui_tests PRIVATE /utf-8)
 endif()
-add_custom_command(TARGET legacy_ui_tests POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different
-    $<TARGET_FILE:ElaWidgetTools> $<TARGET_FILE_DIR:legacy_ui_tests>)
+if(APPLE)
+    target_sources(legacy_ui_tests PRIVATE ../../src/Utils/MacWindow.mm MacWindowTests.mm)
+    target_link_libraries(legacy_ui_tests PRIVATE "-framework AppKit")
+else()
+    add_custom_command(TARGET legacy_ui_tests POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        $<TARGET_FILE:ElaWidgetTools> $<TARGET_FILE_DIR:legacy_ui_tests>)
+endif()
 enable_testing()
-add_test(NAME legacy_ui_features COMMAND legacy_ui_tests -platform windows -o -,txt)
+if(APPLE)
+    set(UI_PLATFORM cocoa)
+else()
+    set(UI_PLATFORM windows)
+endif()
+add_test(NAME legacy_ui_features COMMAND legacy_ui_tests -platform ${UI_PLATFORM} -o -,txt)
 set_tests_properties(legacy_ui_features PROPERTIES TIMEOUT 45)
 add_test(NAME time_input_whole_edit COMMAND legacy_ui_tests -platform offscreen
     selectedWholeTimeAcceptsFormats invalidWholeTimeCanBeCorrectedOrCancelled
@@ -40,7 +50,7 @@ set_tests_properties(calendar_quick_edit PROPERTIES TIMEOUT 15)
 add_test(NAME update_ui COMMAND legacy_ui_tests -platform offscreen
     updateDialogKeepsLongNotesScrollable startupChecksForUpdatesAndNotifies -o -,txt)
 set_tests_properties(update_ui PROPERTIES TIMEOUT 20)
-add_test(NAME theme_ui COMMAND legacy_ui_tests -platform windows
+add_test(NAME theme_ui COMMAND legacy_ui_tests -platform ${UI_PLATFORM}
     nightThemeSwitchPersistsAndRefreshesWidgets titleBarThemeToggleStaysInSync
     nightThemeCalendarAndEditorRemainReadable -o -,txt)
 set_tests_properties(theme_ui PROPERTIES TIMEOUT 20)

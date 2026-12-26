@@ -30,6 +30,7 @@
 #include <QSqlQuery>
 #include <QStandardPaths>
 #include <QTemporaryDir>
+#include <QFontDatabase>
 #include <QTest>
 #include <QTimeEdit>
 #include <QTimer>
@@ -85,7 +86,11 @@ private slots:
     }
     void bundledFontSupportsCalendarMarkers() {
         const QFont font = QApplication::font();
+#ifdef Q_OS_MACOS
+        QCOMPARE(font.family(), QFontDatabase::systemFont(QFontDatabase::GeneralFont).family());
+#else
         QVERIFY(QFontInfo(font).family().contains(QStringLiteral("HarmonyOS")));
+#endif
         const QFontMetrics metrics(font);
         QVERIFY(metrics.inFont(QChar(0x9910))); // 餐
         QVERIFY(metrics.inFont(QChar(0x4f5c))); // 作
@@ -152,6 +157,19 @@ private slots:
         QCOMPARE(editor->time(), QTime(8, 37));
     }
     void titleBarThemeToggleStaysInSync() {
+#ifdef Q_OS_MACOS
+        QVERIFY(!m_window->windowFlags().testFlag(Qt::FramelessWindowHint));
+        QCOMPARE(m_window->getAppBarHeight(), 0);
+        QVERIFY(!m_window->m_updateCheckButton);
+        auto* night = m_window->findChild<QAction*>(QStringLiteral("nightThemeAction"));
+        auto* toggle = m_window->m_workScheduleSettingsPage
+            ->findChild<ElaToggleSwitch*>(QStringLiteral("nightModeToggle"));
+        QVERIFY(night && toggle);
+        night->trigger();
+        QVERIFY(AppTheme::isNightMode() && toggle->getIsToggled());
+        toggle->setIsToggled(false);
+        QVERIFY(!night->isChecked() && !AppTheme::isNightMode());
+#else
         auto* button = m_window->findChild<ElaToolButton*>(QStringLiteral("titleBarThemeToggle"));
         auto* settingsToggle = m_window->m_workScheduleSettingsPage
             ->findChild<ElaToggleSwitch*>(QStringLiteral("nightModeToggle"));
@@ -185,6 +203,7 @@ private slots:
         QVERIFY(!AppTheme::isNightMode());
         QVERIFY(!settingsToggle->getIsToggled());
         QVERIFY(m_window->m_updateCheckButton->isEnabled());
+#endif
     }
     void nightThemeCalendarAndEditorRemainReadable() {
         AppTheme::setNightMode(true);
@@ -312,6 +331,9 @@ private slots:
         QTest::newRow("service-error") << QString() << false << 503;
     }
     void startupChecksForUpdatesAndNotifies() {
+#ifdef Q_OS_MACOS
+        QSKIP("The update server currently distributes Windows packages only");
+#endif
         bool dedicatedRun = false;
         for (const auto& argument : QCoreApplication::arguments()) {
             if (argument.startsWith(QStringLiteral("startupChecksForUpdatesAndNotifies")))
@@ -594,6 +616,16 @@ private slots:
             QTRY_VERIFY(available.contains(window.geometry()));
             QCOMPARE(window.devicePixelRatioF(),screen->devicePixelRatio());
             QVERIFY(window.minimumHeight() <= available.height());
+#ifdef Q_OS_MACOS
+            extern bool toggleNativeZoom(QWidget*);
+            const QRect beforeZoom = window.geometry();
+            QVERIFY(toggleNativeZoom(&window));
+            QTRY_VERIFY(window.width() >= available.width() - 1
+                && window.height() >= available.height() - 1);
+            QCOMPARE(window.screen(), screen);
+            QVERIFY(toggleNativeZoom(&window));
+            QTRY_COMPARE(window.geometry(), beforeZoom);
+#else
             window.showMaximized();
             QTest::qWait(200);
             QCOMPARE(window.screen(),screen);
@@ -617,6 +649,7 @@ private slots:
             QCOMPARE(actual.bottom,info.rcWork.bottom);
 #endif
             QTRY_COMPARE(window.geometry(),available);
+#endif
             if (!dialog.isVisible()) dialog.show();
             else {
                 dialog.windowHandle()->setScreen(screen);
@@ -1284,6 +1317,13 @@ private slots:
         mode->setChecked(false);
     }
     void quickEditTogglesWorkdayStats() {
+#ifdef Q_OS_MACOS
+        constexpr auto key = Qt::Key_K;
+        const auto modifiers = Qt::ControlModifier | Qt::ShiftModifier;
+#else
+        constexpr auto key = Qt::Key_Space;
+        const auto modifiers = Qt::ControlModifier;
+#endif
         auto& window = *m_window;
         auto* calendar = window.m_calendar;
         auto* mode = window.findChild<QPushButton*>(QStringLiteral("quickEditButton"));
@@ -1299,11 +1339,11 @@ private slots:
         calendar->setSelectedDates({date});
         QApplication::setActiveWindow(&window);
         calendar->setFocus();
-        QTest::keyClick(calendar, Qt::Key_Space, Qt::ControlModifier);
+        QTest::keyClick(calendar, key, modifiers);
         QVERIFY(AttendanceStorage::loadRecord(date).needAverageCal);
 
         mode->setChecked(true);
-        QTest::keyClick(calendar, Qt::Key_Space, Qt::ControlModifier);
+        QTest::keyClick(calendar, key, modifiers);
         const auto excluded = AttendanceStorage::loadRecord(date);
         QVERIFY(!excluded.needAverageCal);
         QCOMPARE(excluded.departureTime, original.departureTime);
@@ -1329,7 +1369,7 @@ private slots:
         menuProbe.start(20);
         const QPoint day = calendar->cellRectForDate(date).center();
         calendar->showContextMenu(day, calendar->mapToGlobal(day));
-        QCOMPARE(menuShortcut, QKeySequence(Qt::CTRL | Qt::Key_Space));
+        QCOMPARE(menuShortcut, QKeySequence(int(modifiers) | key));
         QVERIFY(AttendanceStorage::loadRecord(date).needAverageCal);
 
         window.m_undoAction->trigger();
@@ -1340,7 +1380,7 @@ private slots:
         QTest::keyClick(calendar, Qt::Key_Return);
         QVERIFY(arrival->isVisible());
         QTest::keyClicks(arrival, "0845");
-        QTest::keyClick(arrival, Qt::Key_Space, Qt::ControlModifier);
+        QTest::keyClick(arrival, key, modifiers);
         QVERIFY(AttendanceStorage::loadRecord(date).needAverageCal);
         QVERIFY(arrival->isVisible());
         QCOMPARE(arrival->text(), QStringLiteral("0845"));

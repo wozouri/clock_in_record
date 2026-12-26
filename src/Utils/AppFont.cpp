@@ -7,6 +7,10 @@
 
 void initializeAppFont()
 {
+#ifdef Q_OS_MACOS
+    QApplication::setFont(QFontDatabase::systemFont(QFontDatabase::GeneralFont));
+    return;
+#endif
     static const QString family = [] {
         QString regularFamily;
         for (const auto& path : {QStringLiteral(":/fonts/HarmonyOS_Sans_SC_Regular.ttf"),

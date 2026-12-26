@@ -60,3 +60,21 @@ ctest --preset local-x64-release -R "^(theme_ui|monthly_overtime_targets)$"
 更新服务为同目录下的 `AttendanceUpdateService.exe`。
 从普通终端直接启动客户端时，需要将 Qt 的 `bin` 目录加入 `PATH`；
 对外分发前使用发布脚本部署运行库。
+
+# 本地构建（macOS Apple Silicon）
+
+使用 Xcode Command Line Tools、CMake 3.21+、Ninja、Qt 5.15 和与 Workspace 配套的
+AppFusion ElaWidgetTools 源码（需包含 macOS 兼容改动和 setNavigationSearchVisible）。
+把 APPFUSION_ROOT 指向本地 AppFusion 仓库，确保 cmake、ninja 和 brew 在 PATH 中。
+
+```sh
+cmake -S . -B build/mac -G Ninja -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_PREFIX_PATH="$(brew --prefix qt@5)" \
+  -DELA_SOURCE_DIR="$APPFUSION_ROOT/third_party/ElaWidgetTools/ElaWidgetTools"
+cmake --build build/mac
+ctest --test-dir build/mac --output-on-failure
+open build/mac/AttendanceApp.app
+```
+
+原生界面测试需要已登录的图形桌面。开发版静态链接 Ela，运行时仍需要本机 Qt。
+默认关闭服务端构建和 Windows 更新检查，客户端可继续连接现有备份服务。

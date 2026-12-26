@@ -64,11 +64,25 @@ target_link_libraries(${PROJECT_NAME}
     ElaWidgetTools
 )
 
+if(APPLE)
+    target_sources(${PROJECT_NAME} PRIVATE "${CMAKE_SOURCE_DIR}/src/Utils/MacWindow.mm")
+    target_link_libraries(${PROJECT_NAME} "-framework AppKit")
+    set(MAC_ICON "${RESOURCE_DIR}/Icons/Attendance.icns")
+    set_source_files_properties("${MAC_ICON}" PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
+    target_sources(${PROJECT_NAME} PRIVATE "${MAC_ICON}")
+    set_target_properties(${PROJECT_NAME} PROPERTIES MACOSX_BUNDLE TRUE
+        MACOSX_BUNDLE_ICON_FILE "Attendance.icns"
+        MACOSX_BUNDLE_BUNDLE_VERSION "${PROJECT_VERSION}"
+        MACOSX_BUNDLE_GUI_IDENTIFIER "com.wozouri.attendance"
+        MACOSX_BUNDLE_BUNDLE_NAME "工时簿"
+        MACOSX_BUNDLE_SHORT_VERSION_STRING "${PROJECT_VERSION}")
+else()
 add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
         $<TARGET_FILE:ElaWidgetTools>
         $<TARGET_FILE_DIR:${PROJECT_NAME}>
 )
+endif()
 
 # Windows特定设置
 if(WIN32)
@@ -80,6 +94,7 @@ endif()
 
 # 安装可执行文件
 install(TARGETS ${PROJECT_NAME}
+    BUNDLE DESTINATION .
     RUNTIME DESTINATION bin
     COMPONENT Runtime
 )

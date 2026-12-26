@@ -40,7 +40,12 @@ constexpr int kGridRows = 6;
 constexpr int kGridColumns = 7;
 constexpr int kHorizontalPadding = 6;
 constexpr int kBottomPadding = 6;
+#ifdef Q_OS_MACOS
+// ⌘Space 由 Spotlight 占用。
+const QKeySequence kToggleWorkdayStatsShortcut(Qt::CTRL | Qt::SHIFT | Qt::Key_K);
+#else
 const QKeySequence kToggleWorkdayStatsShortcut(Qt::CTRL | Qt::Key_Space);
+#endif
 
 const QStringList kWeekdayNames = {
     QStringLiteral("周一"), QStringLiteral("周二"), QStringLiteral("周三"),

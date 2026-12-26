@@ -1,4 +1,9 @@
 #include "AttendanceMainWindow.h"
+#ifdef Q_OS_MACOS
+#include "Utils/MacWindow.h"
+#include <QMenuBar>
+#include <QMenu>
+#endif
 #include "Utils/AppTheme.h"
 #include "Utils/CustomCalendarWidget.h"
 #include "Utils/CalendarWorkspace.h"
@@ -411,15 +416,23 @@ AttendanceMainWindow::AttendanceMainWindow(QWidget* parent) : ElaWindow(parent) 
         navigationBar->setDisplayMode(ElaNavigationType::Compact, false);
     }
     setNavigationBarDisplayMode(ElaNavigationType::Compact);
+#ifdef Q_OS_MACOS
+    setWindowButtonFlags(ElaAppBarType::NoneButtonHint);
+    configureMacWindow(this);
+#else
     setWindowButtonFlags(ElaAppBarType::RouteBackButtonHint
         | ElaAppBarType::MinimizeButtonHint
         | ElaAppBarType::CloseButtonHint);
 
+#endif
     setupUI();
 
     updateNavigationBarAppearance();
 
+    m_updateChecker = new UpdateChecker(this);
+#ifndef Q_OS_MACOS
     setupUpdateUi();
+#endif
     setupBackupUi();
     setupSettingsPageTransition();
 
@@ -440,10 +453,10 @@ void AttendanceMainWindow::updateScreenLayout()
     // Retain the normal size floor on large monitors; permit a smaller layout
     // when the target monitor's logical work area is reduced by DPI scaling.
     if (auto* page = findChild<QWidget*>(QStringLiteral("attendanceCalendarPage"))) {
-        page->setMinimumHeight(qMin(600, qMax(0, normalBounds.height() - 48)));
+        page->setMinimumHeight(qMin(600, qMax(0, normalBounds.height() - getAppBarHeight())));
     }
     if (m_calendar) {
-        m_calendar->setMinimumHeight(qMin(440, qMax(180, normalBounds.height() - 48 - 58 - 24)));
+        m_calendar->setMinimumHeight(qMin(440, qMax(180, normalBounds.height() - getAppBarHeight() - 58 - 24)));
         if (auto* workspace = m_calendar->parentWidget())
             workspace->setMinimumHeight(m_calendar->minimumHeight() + 24);
         m_calendar->update();
@@ -479,7 +492,11 @@ void AttendanceMainWindow::updateNavigationBarAppearance()
             }
         }
         if (mainLayout) {
+#ifdef Q_OS_MACOS
+            mainLayout->setContentsMargins(0, 44, 5, 0);
+#else
             mainLayout->setContentsMargins(0, 4, 5, 0);
+#endif
             for (int i = 0; i < mainLayout->count(); ++i) {
                 if (auto* spacer = mainLayout->itemAt(i)->spacerItem()) {
                     spacer->changeSize(0, 0, QSizePolicy::Fixed, QSizePolicy::Fixed);
@@ -804,7 +821,11 @@ void AttendanceMainWindow::setupUI() {
     AppTheme::bindStyleSheet(toolbar, QStringLiteral(
         "QWidget#attendanceToolbar { background: ${surface}; border-bottom: 1px solid ${border}; }"));
     auto* toolbarLayout = new QHBoxLayout(toolbar);
+#ifdef Q_OS_MACOS
+    toolbarLayout->setContentsMargins(36, 10, 16, 10);
+#else
     toolbarLayout->setContentsMargins(16, 10, 16, 10);
+#endif
     toolbarLayout->setSpacing(8);
 
     const auto createToolbarButton = [this, toolbar](const QString& text, ElaIconType::IconName icon,
@@ -844,13 +865,15 @@ void AttendanceMainWindow::setupUI() {
     // 操作级撤销/重做（与 Ctrl+Z / Ctrl+Y 同一动作），与考勤操作按钮之间用分隔符隔开
     m_routeBackButton = new ElaIconButton(ElaIconType::ArrowRotateLeft, 15, 34, 34, toolbar);
     m_routeBackButton->setCursor(Qt::PointingHandCursor);
-    m_routeBackButton->setToolTip(QStringLiteral("撤销 (Ctrl+Z)"));
+    m_routeBackButton->setToolTip(QStringLiteral("撤销 (%1)").arg(
+        QKeySequence(QKeySequence::Undo).toString(QKeySequence::NativeText)));
     m_routeBackButton->setLightIconColor(QColor(QStringLiteral("#223550")));
     m_routeBackButton->setDarkIconColor(QColor(QStringLiteral("#dfe7ef")));
     m_routeBackButton->setEnabled(false);
     m_routeForwardButton = new ElaIconButton(ElaIconType::ArrowRotateRight, 15, 34, 34, toolbar);
     m_routeForwardButton->setCursor(Qt::PointingHandCursor);
-    m_routeForwardButton->setToolTip(QStringLiteral("重做 (Ctrl+Y)"));
+    m_routeForwardButton->setToolTip(QStringLiteral("重做 (%1)").arg(
+        QKeySequence(QKeySequence::Redo).toString(QKeySequence::NativeText)));
     m_routeForwardButton->setLightIconColor(QColor(QStringLiteral("#223550")));
     m_routeForwardButton->setDarkIconColor(QColor(QStringLiteral("#dfe7ef")));
     m_routeForwardButton->setEnabled(false);
@@ -1032,7 +1055,11 @@ void AttendanceMainWindow::setupUI() {
     connect(m_routeForwardButton, &ElaIconButton::clicked, m_redoAction, &QAction::trigger);
 
     QAction* deleteAction = new QAction(this);
+#ifdef Q_OS_MACOS
+    deleteAction->setShortcuts({QKeySequence(Qt::Key_Backspace), QKeySequence(Qt::Key_Delete)});
+#else
     deleteAction->setShortcut(QKeySequence(Qt::Key_Delete));
+#endif
     deleteAction->setShortcutContext(Qt::WidgetWithChildrenShortcut);
     connect(deleteAction, &QAction::triggered, this, &AttendanceMainWindow::onDeleteSelectionRequested);
     addAction(deleteAction);
@@ -1061,7 +1088,11 @@ void AttendanceMainWindow::setupUI() {
             if (m_backupClient) {
                 m_backupClient->setEndpoint(QUrl(UpdateChecker::updateServiceBaseUrl()));
             }
+#ifdef Q_OS_MACOS
+            showStatusMessage(QStringLiteral("已保存备份服务器地址"));
+#else
             showStatusMessage(QStringLiteral("更新服务器已更新"));
+#endif
         });
     connect(m_workScheduleSettingsPage, &WorkScheduleSettingsPage::aboutRequested,
         this, &AttendanceMainWindow::showAboutDialog);
@@ -1073,7 +1104,47 @@ void AttendanceMainWindow::setupUI() {
     addFooterNode(QStringLiteral("设置"), m_settingsRoutePage, settingsPageKey, 0,
         ElaIconType::Gear);
 
-    navigation(calendarPage->property("ElaPageKey").toString());
+    const QString calendarKey = calendarPage->property("ElaPageKey").toString();
+    navigation(calendarKey);
+#ifdef Q_OS_MACOS
+    auto* file = menuBar()->addMenu(QStringLiteral("文件"));
+    auto* about = file->addAction(QStringLiteral("关于工时簿"), this, &AttendanceMainWindow::showAboutDialog);
+    about->setMenuRole(QAction::AboutRole);
+    auto* settings = file->addAction(QStringLiteral("设置…"), this, [this, settingsPageKey] {
+        navigation(settingsPageKey);
+    }, QKeySequence::Preferences);
+    settings->setMenuRole(QAction::PreferencesRole);
+    file->addAction(QStringLiteral("导入…"), importBtn, &QPushButton::click);
+    file->addAction(QStringLiteral("导出…"), exportBtn, &QPushButton::click);
+    file->addSeparator();
+    file->addAction(QStringLiteral("关闭窗口"), this, &QWidget::close, QKeySequence::Close);
+
+    auto* edit = menuBar()->addMenu(QStringLiteral("编辑"));
+    const auto addEdit = [edit](QAction* action, const QString& title) {
+        action->setText(title);
+        edit->addAction(action);
+    };
+    addEdit(m_undoAction, QStringLiteral("撤销"));
+    addEdit(m_redoAction, QStringLiteral("重做"));
+    edit->addSeparator();
+    addEdit(copyAction, QStringLiteral("复制"));
+    addEdit(pasteAction, QStringLiteral("粘贴"));
+    addEdit(deleteAction, QStringLiteral("删除"));
+    addEdit(selectAllAction, QStringLiteral("全选"));
+
+    auto* view = menuBar()->addMenu(QStringLiteral("显示"));
+    view->addAction(QStringLiteral("日历记录"), this, [this, calendarKey] {
+        navigation(calendarKey);
+    }, QKeySequence(Qt::CTRL | Qt::Key_1));
+    auto* night = view->addAction(QStringLiteral("夜间主题"));
+    night->setObjectName(QStringLiteral("nightThemeAction"));
+    night->setCheckable(true);
+    night->setChecked(AppTheme::isNightMode());
+    connect(night, &QAction::triggered, this, &AppTheme::setNightMode);
+    connect(eTheme, &ElaTheme::themeModeChanged, night, [night] {
+        night->setChecked(AppTheme::isNightMode());
+    });
+#endif
 
     // 连接信号
     connect(m_calendar, &CustomCalendarWidget::dateDoubleClicked, this, &AttendanceMainWindow::onDateDoubleClicked);
@@ -1744,7 +1815,6 @@ void AttendanceMainWindow::setupBackupUi()
 }
 
 void AttendanceMainWindow::setupUpdateUi() {
-    m_updateChecker = new UpdateChecker(this);
 
     m_updateToolsHost = new QWidget(this);
     m_updateToolsHost->setFixedHeight(48);
@@ -1984,7 +2054,7 @@ void AttendanceMainWindow::finishSettingsPageTransition() {
 }
 
 void AttendanceMainWindow::onCheckForUpdatesClicked() {
-    if (m_updateChecker->isDownloadInProgress()) {
+    if (!m_updateCheckButton || m_updateChecker->isDownloadInProgress()) {
         return;
     }
     m_updateCheckButton->setEnabled(false);
@@ -2027,6 +2097,9 @@ void AttendanceMainWindow::showAboutDialog()
     dialog->setFixedSize(410, 440);
     dialog->setAppBarHeight(42);
     dialog->setWindowButtonFlags(ElaAppBarType::CloseButtonHint);
+#ifdef Q_OS_MACOS
+    configureMacDialog(dialog);
+#endif
     AppTheme::bindStyleSheet(dialog, QStringLiteral("ElaDialog { background: ${surface}; }"));
 
     auto* contentLayout = new QVBoxLayout(dialog);

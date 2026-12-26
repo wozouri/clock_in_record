@@ -1,4 +1,5 @@
 #include "TimeSettingDialog.h"
+#include "MacWindow.h"
 #include "AppTheme.h"
 #include "TimeInputEdit.h"
 
@@ -106,6 +107,9 @@ TimeSettingDialog::TimeSettingDialog(
     setIsFixedSize(true);
     setAppBarHeight(42);
     setWindowButtonFlags(ElaAppBarType::CloseButtonHint);
+#ifdef Q_OS_MACOS
+    configureMacDialog(this);
+#endif
 
     setupUI();
     m_resizeAnimation = new QPropertyAnimation(this, "geometry", this);
