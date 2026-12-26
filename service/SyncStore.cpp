@@ -58,6 +58,7 @@ SyncResult SyncStore::handle(const QString& peer, const QJsonObject& request, co
     auto devices = state["devices"].toObject();
     const auto device = deviceId(token);
     if (!create && !join && (token.size() != 64 || !devices.contains(device))) return error(403, "denied");
+    if (op == "subscribe") return {200, {{"revision", state["revision"]}}};
     auto save = [&] {
         state["devices"] = devices;
         const auto data = QJsonDocument(state).toJson(QJsonDocument::Compact);
@@ -96,7 +97,8 @@ SyncResult SyncStore::handle(const QString& peer, const QJsonObject& request, co
     auto rows = state["rows"].toObject();
     // A single writer commits the entire batch or returns the intervening changes.
     // Remember the last accepted batch so a lost reply can be retried after restart.
-    if (!changes.isEmpty() && since == revision) {
+    const bool committed = !changes.isEmpty() && since == revision;
+    if (committed) {
         if (!idPattern.match(batch).hasMatch() || devices.value(device).toString() == batch)
             return error(400, "bad_batch");
         ++revision;
@@ -118,5 +120,5 @@ SyncResult SyncStore::handle(const QString& peer, const QJsonObject& request, co
     }
     return {200, {{"space", space}, {"revision", revision}, {"changes", delta},
         {"count", devices.size()}, {"accepted", !changes.isEmpty() && !batch.isEmpty()
-            && devices.value(device).toString() == batch}}};
+            && devices.value(device).toString() == batch}}, committed};
 }

@@ -1,6 +1,7 @@
 #include <QCoreApplication>
 #include "BackupStore.h"
 #include "SyncStore.h"
+#include "SyncEvents.h"
 #include "MacPublisher.h"
 #include <QDate>
 #include <QDateTime>
@@ -69,6 +70,7 @@ struct ServiceConfig {
     QString syncRoot, certificate, privateKey;
     quint16 tlsPort = 0;
     bool allowSyncHttp = true;
+    bool syncEvents = true;
 };
 
 QString resolveUpdateRoot()
@@ -100,6 +102,7 @@ ServiceConfig loadConfig()
     config.tlsPort = settings.value("sync/tlsPort", 0).toUInt();
     config.certificate = settings.value("sync/certificate").toString();
     config.privateKey = settings.value("sync/privateKey").toString();
+    config.syncEvents = settings.value("sync/events", true).toBool();
     config.allowSyncHttp = settings.value("sync/allowHttp", true).toBool();
     return config;
 }
@@ -270,14 +273,26 @@ public:
             callback(response);
         }, {Get});
         m_sync.setRoot(m_config.syncRoot);
-        app().registerHandler("/api/sync/v1", [this](const HttpRequestPtr& request,
+        auto events = std::make_shared<SyncEvents>(m_sync, m_config.allowSyncHttp);
+        app().setClientMaxWebSocketMessageSize(1024);
+        if (m_config.syncEvents) app().registerController(events);
+        app().registerHandler("/api/sync/v1", [this, events](const HttpRequestPtr& request,
             std::function<void(const HttpResponsePtr&)>&& callback) {
             SyncResult result{403, {{"error", "https_required"}}};
             if (request->isOnSecureConnection() || m_config.allowSyncHttp) {
                 const auto bytes = request->getBody();
                 const auto body = QJsonDocument::fromJson(QByteArray(bytes.data(), int(bytes.size())));
-                result = m_sync.handle(QString::fromStdString(request->peerAddr().toIp()), body.object(),
-                    QString::fromStdString(request->getHeader("x-sync-token")), QDateTime::currentSecsSinceEpoch());
+                const auto token = QString::fromStdString(request->getHeader("x-sync-token"));
+                const auto input = body.object();
+                result = m_sync.handle(QString::fromStdString(request->peerAddr().toIp()), input,
+                                       token, QDateTime::currentSecsSinceEpoch());
+                if (m_config.syncEvents && result.status == 200) {
+                    const auto space = input["space"].toString();
+                    if (input["op"] == "exchange") result.data["events"] = true;
+                    if (result.committed) events->committed(space, token);
+                    if (input["op"] == "leave") events->revoked(space, token);
+                    if (input["op"] == "join") events->committed(result.data["space"].toString(), {});
+                }
             }
             auto response = textResponse(static_cast<HttpStatusCode>(result.status),
                 QString::fromUtf8(QJsonDocument(result.data).toJson(QJsonDocument::Compact)),

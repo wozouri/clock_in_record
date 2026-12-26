@@ -13,6 +13,7 @@ public:
     bool resolve(const QString& key, bool useRemote);
     QJsonObject conflicts() const { return state["conflicts"].toObject(); }
     bool dirty() const;
+    int revision() const { return state["revision"].toInt(); }
 private:
     bool commit(const QJsonObject& next, const QJsonObject& writes = {});
     qint64 changeCount() const;

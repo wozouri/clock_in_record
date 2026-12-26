@@ -98,6 +98,7 @@ void showSyncDialog(QWidget* parent, SyncClient* client)
     actions->addStretch();
     auto* forget = button(actions, QStringLiteral("移除关联"));
     auto* status = label({});
+    auto* channel = label({});
     auto* pin = label({});
     pin->setTextInteractionFlags(Qt::TextSelectableByMouse);
     pin->setStyleSheet("font-size:16px; font-weight:600;");
@@ -141,6 +142,10 @@ void showSyncDialog(QWidget* parent, SyncClient* client)
         if (!linked) pin->hide();
         pause->setText(client->paused() ? QStringLiteral("继续同步") : QStringLiteral("暂停同步"));
         status->setText(busy ? QStringLiteral("正在连接…") : client->status());
+        channel->setVisible(linked && !client->paused());
+        channel->setText(client->realtime()
+            ? QStringLiteral("实时同步 · %1 台设备在线（含本机）").arg(client->onlineDevices())
+            : QStringLiteral("定时同步 · 每 10 秒检查一次"));
         const auto conflicts = client->conflicts();
         const bool show = linked && !conflicts.isEmpty();
         conflict->setVisible(show);

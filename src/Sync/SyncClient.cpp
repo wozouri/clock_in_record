@@ -6,7 +6,8 @@
 #include <QNetworkReply>
 #include <QRegularExpression>
 #include <QSaveFile>
-#include <QTime>
+#include <QDateTime>
+#include <QWebSocket>
 
 namespace {
 bool validServer(const QUrl& url)
@@ -37,12 +38,98 @@ SyncClient::SyncClient(const QString& directory, QSqlDatabase db, QObject* paren
             report(tr("同步配置或数据库异常，请检查 sync.json"));
         } else if (stopped) report(tr("已暂停同步"));
     }
-    connect(&timer, &QTimer::timeout, this, [this] {
-        if (!ready || stopped || running) return;
-        if (++ticks >= 20 || (!waiting && replica.dirty())) sync();
-    });
+    connect(&timer, &QTimer::timeout, this, &SyncClient::tick);
     timer.start(500);
     QTimer::singleShot(0, this, &SyncClient::sync);
+}
+
+SyncClient::~SyncClient()
+{
+    closeEvents();
+}
+
+void SyncClient::closeEvents()
+{
+    if (events) {
+        events->disconnect(this);
+        events->abort();
+        events->deleteLater();
+        events = nullptr;
+    }
+    subscribed = false;
+    online = 0;
+}
+
+void SyncClient::retryEvents()
+{
+    closeEvents();
+    nextAttempt = QDateTime::currentSecsSinceEpoch() + retrySeconds;
+    retrySeconds = qMin(30, retrySeconds * 2);
+    emit updated();
+}
+
+void SyncClient::openEvents()
+{
+    if (!ready || stopped || !supportsEvents || events) return;
+    const auto now = QDateTime::currentSecsSinceEpoch();
+    if (now < nextAttempt) return;
+    lastPong = lastPing = now;
+    events = new QWebSocket(QString(), QWebSocketProtocol::VersionLatest, this);
+    events->setProxy(QNetworkProxy::NoProxy);
+    events->setMaxAllowedIncomingMessageSize(1024);
+    events->setMaxAllowedIncomingFrameSize(1024);
+    connect(events, &QWebSocket::disconnected, this, &SyncClient::retryEvents);
+    connect(events, &QWebSocket::pong, this, [this] {
+        lastPong = QDateTime::currentSecsSinceEpoch();
+    });
+    connect(events, &QWebSocket::textMessageReceived, this, [this](const QString& text) {
+        const auto event = QJsonDocument::fromJson(text.toUtf8()).object();
+        if (event["event"] == "ready") {
+            subscribed = true;
+            online = 1;
+            retrySeconds = 1;
+            // Catch changes committed between the last HTTP response and subscription.
+            if (waiting || replica.dirty() || event["revision"].toInt(-1) != replica.revision())
+                pending = true;
+            emit updated();
+        } else if (subscribed && event["event"] == "changed") {
+            pending = true;
+            if (!running && (!editing || !editing())) sync();
+        } else if (subscribed && event["event"] == "presence") {
+            online = event["online"].toInt();
+            emit updated();
+        }
+    });
+    auto endpoint = url.resolved(QUrl("/api/sync/v1/events"));
+    endpoint.setScheme(url.scheme() == "https" ? "wss" : "ws");
+    QNetworkRequest request(endpoint);
+    request.setRawHeader("X-Sync-Space", space.toLatin1());
+    request.setRawHeader("X-Sync-Token", token.toLatin1());
+    events->open(request);
+}
+
+void SyncClient::tick()
+{
+    if (!ready || stopped) return;
+    const auto now = QDateTime::currentSecsSinceEpoch();
+    if (lastTick && (now - lastTick > 10 || now < lastTick)) {
+        // Sleep or clock change: discard a potentially half-open connection.
+        closeEvents();
+        nextAttempt = 0;
+        pending = true;
+    }
+    lastTick = now;
+    if (events && now - lastPong >= (subscribed ? 45 : 10)) retryEvents();
+    if (subscribed && now - lastPing >= 15) {
+        lastPing = now;
+        events->ping();
+    }
+    openEvents();
+    if (running) return;
+    // A notification received during editing or another exchange stays pending.
+    if (pending && editing && editing()) return;
+    const int pollTicks = subscribed && !waiting ? 600 : 20;
+    if (pending || ++ticks >= pollTicks || (!waiting && replica.dirty())) sync();
 }
 
 bool SyncClient::bind()
@@ -79,8 +166,10 @@ void SyncClient::pause(bool value)
         stopped = !value;
         return report(tr("无法保存暂停状态"));
     }
-    if (stopped) report(tr("已暂停同步"));
-    else sync();
+    if (stopped) {
+        closeEvents();
+        report(tr("已暂停同步"));
+    } else sync();
 }
 
 void SyncClient::leave()
@@ -93,6 +182,10 @@ void SyncClient::forget()
 {
     if (running) return;
     if (QFile::exists(path) && !QFile::remove(path)) return report(tr("无法移除同步配置"));
+    closeEvents();
+    supportsEvents = pending = waiting = false;
+    nextAttempt = lastTick = 0;
+    retrySeconds = 1;
     ready = stopped = false;
     space.clear();
     token.clear();
@@ -120,10 +213,11 @@ void SyncClient::sync()
     if (!ready || stopped || running) return;
     ticks = 0;
     if (editing && editing()) {
-        waiting = true;
+        pending = waiting = true;
         return report(tr("正在编辑，保存或关闭编辑窗口后继续同步"));
     }
     QJsonObject request;
+    pending = false;
     waiting = true;
     if (!replica.prepare(request)) return report(tr("读取本机考勤失败，请检查记录及数据库"));
     post(request);
@@ -146,6 +240,10 @@ void SyncClient::post(QJsonObject request)
         const auto status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
         const auto result = QJsonDocument::fromJson(reply->readAll()).object();
         if (status != 200 || reply->error() != QNetworkReply::NoError || result.isEmpty()) {
+            if (status == 403) {
+                supportsEvents = false;
+                closeEvents();
+            }
             if (result["error"] == "https_required") return report(tr("服务器要求 HTTPS，请检查同步地址"));
             if (status == 403) return report(op == "join" ? tr("配对码无效或已过期") : tr("设备凭证无效，请检查同步服务"));
             if (status == 429) return report(tr("尝试过多，请在 5 分钟后重试"));
@@ -181,12 +279,18 @@ void SyncClient::finish(const QString& op, const QJsonObject& result)
         emit invitation(result["code"].toString());
         return;
     }
-    if (editing && editing()) return report(tr("编辑结束后将重新同步"));
+    if (editing && editing()) {
+        pending = true;
+        return report(tr("编辑结束后将重新同步"));
+    }
     bool changed, retry;
     if (result["space"].toString() != space || !replica.receive(result, changed, retry))
         return report(tr("同步响应或写入异常，本机数据已保留"));
     if (changed) emit applied();
     waiting = false;
+    supportsEvents = result["events"].toBool();
+    if (supportsEvents) openEvents();
+    else closeEvents();
     if (!conflicts().isEmpty()) report(tr("有 %1 项冲突待处理，其他记录正常同步").arg(conflicts().size()));
     else if (retry) report(tr("正在合并更改…"));
     else report(tr("已同步 · %1 台设备 · %2").arg(result["count"].toInt()).arg(QTime::currentTime().toString("hh:mm:ss")));

@@ -6,6 +6,7 @@
 struct SyncResult {
     int status;
     QJsonObject data;
+    bool committed = false;
 };
 
 class SyncStore {

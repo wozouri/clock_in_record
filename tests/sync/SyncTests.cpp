@@ -11,6 +11,8 @@
 #include <QTcpServer>
 #include <QTcpSocket>
 #include <QTest>
+#include <QWebSocket>
+#include <QSignalSpy>
 
 class SyncTests : public QObject {
     Q_OBJECT
@@ -179,6 +181,28 @@ private slots:
         one.pair(endpoint);
         QTRY_VERIFY(!one.busy());
         QVERIFY2(one.linked(), qPrintable(one.status()));
+        QFile credentials(left.filePath("sync.json"));
+        QVERIFY(credentials.open(QIODevice::ReadOnly));
+        const auto config = QJsonDocument::fromJson(credentials.readAll()).object();
+        credentials.close();
+        auto checkDenied = [&](QUrl url, const QByteArray& secret) {
+            url.setScheme(url.scheme() == "https" ? "wss" : "ws");
+            url.setPath("/api/sync/v1/events");
+            QNetworkRequest req(url);
+            req.setRawHeader("X-Sync-Space", config["space"].toString().toLatin1());
+            req.setRawHeader("X-Sync-Token", secret);
+            QWebSocket socket;
+            socket.setProxy(QNetworkProxy::NoProxy);
+            QSignalSpy received(&socket, &QWebSocket::textMessageReceived);
+            QSignalSpy closed(&socket, &QWebSocket::disconnected);
+            socket.open(req);
+            QTRY_VERIFY_WITH_TIMEOUT(!closed.isEmpty(), 3000);
+            QCOMPARE(socket.closeCode(), QWebSocketProtocol::CloseCodePolicyViolated);
+            QCOMPARE(received.size(), 0);
+        };
+        checkDenied(endpoint, QByteArray(64, '0'));
+        if (!tlsDir.isEmpty())
+            checkDenied(QUrl(QString("http://127.0.0.1:%1").arg(port)), config["token"].toString().toLatin1());
         QString pin;
         connect(&one, &SyncClient::invitation, this, [&](QString code) { pin = code; });
         one.invite();
@@ -194,7 +218,23 @@ private slots:
         QTRY_VERIFY(!one.busy());
         QCOMPARE(row(a,day2).toObject(),other);
 
+        QTRY_COMPARE_WITH_TIMEOUT(one.onlineDevices(), 2, 3000);
+        QTRY_COMPARE_WITH_TIMEOUT(two.onlineDevices(), 2, 3000);
+        QVERIFY(one.realtime() && two.realtime());
+        const QString pushed = "2026-12-04";
+        QVERIFY(AttendanceStorage::writeSyncRow(a, pushed, record));
+        QTRY_COMPARE_WITH_TIMEOUT(row(b, pushed).toObject(), record, 3000);
+        bool editing = true;
+        one.editing = [&editing] { return editing; };
+        QVERIFY(AttendanceStorage::writeSyncRow(b, pushed, other));
+        QTest::qWait(1200);
+        QCOMPARE(row(a, pushed).toObject(), record);
+        editing = false;
+        QTRY_COMPARE_WITH_TIMEOUT(row(a, pushed).toObject(), other, 3000);
+        one.editing = {};
         two.pause(true);
+        QVERIFY(!two.realtime());
+        QTRY_COMPARE_WITH_TIMEOUT(one.onlineDevices(), 1, 3000);
         auto morning = record, evening = record;
         morning["arrival"] = "08:45";
         evening["departure"] = "22:00";
@@ -226,7 +266,9 @@ private slots:
         two.sync();
         QTRY_VERIFY(!two.busy());
         QCOMPARE(row(b,day).toObject(),other);
+        QTRY_VERIFY(!one.busy() && !two.busy());
         two.pause(true);
+        QVERIFY(two.paused());
         QVERIFY(AttendanceStorage::writeSyncRow(a,day,QJsonValue::Null));
         QVERIFY(AttendanceStorage::writeSyncRow(b,day,record));
         WorkSchedule schedule;
@@ -236,7 +278,7 @@ private slots:
         QTRY_VERIFY(!one.busy());
         two.pause(false);
         QTRY_VERIFY(!two.busy());
-        QVERIFY(two.conflicts().contains(day));
+        QVERIFY2(two.conflicts().contains(day), qPrintable(one.status()+" / "+two.status()));
         QCOMPARE(row(b,"schedule").toObject(),scheduleToJson(schedule));
         two.resolve(day,true);
         QTRY_VERIFY(!two.busy());
@@ -258,6 +300,7 @@ private slots:
         server.start(bin, {"--console"});
         QVERIFY(server.waitForStarted());
         QTRY_VERIFY_WITH_TIMEOUT(one.status().startsWith(QStringLiteral("已同步")), 15000);
+        QTRY_VERIFY_WITH_TIMEOUT(one.realtime(), 5000);
         {
             SyncClient resumed(right.path(),b);
             QVERIFY(resumed.linked() && resumed.paused());
@@ -277,6 +320,29 @@ private slots:
         two.forget();
         QTRY_VERIFY(!two.busy());
         QVERIFY(!two.linked());
+        server.kill();
+        QVERIFY(server.waitForFinished());
+        QTRY_VERIFY(!one.realtime());
+        // Simulate a legacy service that does not advertise WebSocket support.
+        QVERIFY(ini.open(QIODevice::Append));
+        ini.write("events=false\n");
+        ini.close();
+        server.start(bin, {"--console"});
+        QVERIFY(server.waitForStarted());
+        int requests = 0;
+        auto countRequests = connect(&one, &SyncClient::updated, this, [&] {
+            if (one.busy()) ++requests;
+        });
+        QTRY_VERIFY_WITH_TIMEOUT(requests >= 1 && !one.busy()
+            && one.status().startsWith(QStringLiteral("已同步")), 15000);
+        QVERIFY(!one.realtime());
+        requests = 0;
+        QElapsedTimer elapsed;
+        elapsed.start();
+        QTRY_VERIFY_WITH_TIMEOUT(requests >= 1 && !one.busy(), 13000);
+        QVERIFY(elapsed.elapsed() >= 8500);
+        disconnect(countRequests);
+        QVERIFY(!one.realtime());
         server.kill();
         server.waitForFinished();
     }
