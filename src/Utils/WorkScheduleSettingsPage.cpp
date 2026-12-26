@@ -115,6 +115,11 @@ WorkScheduleSettingsPage::WorkScheduleSettingsPage(QWidget* parent)
         " border-radius: 5px; padding: 0 12px; }"
         "QPushButton:hover { color: ${accent}; background: ${hoverSurface}; border-color: ${hoverBorder}; }"));
     connect(aboutButton, &ElaPushButton::clicked, this, &WorkScheduleSettingsPage::aboutRequested);
+    m_syncButton = new ElaPushButton(QStringLiteral("多设备同步"), this);
+    m_syncButton->setObjectName("syncButton");
+    configureActionButton(m_syncButton, 126);
+    connect(m_syncButton, &ElaPushButton::clicked, this, &WorkScheduleSettingsPage::syncRequested);
+    headerLayout->addWidget(m_syncButton);
     headerLayout->addWidget(aboutButton);
     headerLayout->addWidget(m_saveButton);
     mainLayout->addLayout(headerLayout);
@@ -538,4 +543,16 @@ QTimeEdit* WorkScheduleSettingsPage::createTimeEdit()
 bool WorkScheduleSettingsPage::hasValidTimeRange(const QTimeEdit* start, const QTimeEdit* end) const
 {
     return start->time() < end->time();
+}
+
+
+bool WorkScheduleSettingsPage::hasPendingChanges() const
+{
+    return m_saveButton->isEnabled();
+}
+
+void WorkScheduleSettingsPage::setSyncStatus(const QString& text, bool conflict)
+{
+    m_syncButton->setText(conflict ? QStringLiteral("同步待处理") : QStringLiteral("多设备同步"));
+    m_syncButton->setToolTip(text);
 }

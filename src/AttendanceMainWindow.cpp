@@ -8,6 +8,8 @@
 #include "Utils/CustomCalendarWidget.h"
 #include "Utils/CalendarWorkspace.h"
 #include "Backup/BackupClient.h"
+#include "Sync/SyncClient.h"
+#include "Sync/SyncDialog.h"
 #include <QInputDialog>
 #include <QJsonObject>
 #include <QStandardPaths>
@@ -434,6 +436,37 @@ AttendanceMainWindow::AttendanceMainWindow(QWidget* parent) : ElaWindow(parent) 
     setupUpdateUi();
 #endif
     setupBackupUi();
+    auto* sync = new SyncClient(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation),
+        QSqlDatabase::database("attendance-storage"), this);
+    sync->editing = [this] {
+        auto* modal = QApplication::activeModalWidget();
+        return (modal && modal->objectName() != "syncDialog")
+            || m_calendar->hasQuickEdit() || m_workScheduleSettingsPage->hasPendingChanges();
+    };
+    connect(m_workScheduleSettingsPage, &WorkScheduleSettingsPage::syncRequested, this, [this, sync] {
+        if (m_workScheduleSettingsPage->hasPendingChanges()) {
+            QMessageBox::information(this, QStringLiteral("多设备同步"), QStringLiteral("请先保存设置，再管理同步。"));
+            return;
+        }
+        showSyncDialog(this, sync);
+    });
+    auto updateSyncStatus = [this, sync, notified = false]() mutable {
+        const bool conflict = sync->linked() && !sync->conflicts().isEmpty();
+        m_workScheduleSettingsPage->setSyncStatus(sync->status(), conflict);
+        if (conflict && !notified && !QApplication::activeModalWidget())
+            showStatusMessage(QStringLiteral("同步有冲突，请在设置中打开多设备同步处理"));
+        notified = conflict;
+    };
+    updateSyncStatus();
+    connect(sync, &SyncClient::updated, this, updateSyncStatus);
+    connect(sync, &SyncClient::applied, this, [this] {
+        // Restoring a pre-sync history entry could silently undo another device's work.
+        m_undoStack.clear();
+        m_redoStack.clear();
+        updateUndoRedoActionState();
+        m_workScheduleSettingsPage->setWorkSchedule(AttendanceStorage::loadWorkSchedule());
+        refreshMonthlyView();
+    });
     setupSettingsPageTransition();
 
     // ElaWindow completes its internal layout during setupUI; apply the usable size floor afterwards.

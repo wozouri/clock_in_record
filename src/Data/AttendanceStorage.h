@@ -3,6 +3,8 @@
 
 #include "Types/AttendanceTypes.h"
 #include <QDate>
+#include <QJsonObject>
+class QSqlDatabase;
 #include <QByteArray>
 #include <QStringList>
 
@@ -22,6 +24,10 @@ public:
     static bool hasArrivalRecord(const QDate& date);
     static QStringList recordedDates();
     static QByteArray createBackup(QString& errorMessage);
+
+    // Synchronization uses the caller's SQLite transaction, including its cursor.
+    static bool readSyncRows(const QSqlDatabase& db, QJsonObject& rows);
+    static bool writeSyncRow(const QSqlDatabase& db, const QString& key, const QJsonValue& value);
 
     static void upsertCheckTimes(const QDate& date, const QString& checkIn, const QString& checkOut);
 

@@ -18,6 +18,8 @@ public:
     explicit WorkScheduleSettingsPage(QWidget* parent = nullptr);
     void setWorkSchedule(const WorkSchedule& schedule);
     void setUpdateServiceEndpoint(const QString& host, quint16 port);
+    bool hasPendingChanges() const;
+    void setSyncStatus(const QString& text, bool conflict);
     void setBackupEnabled(bool enabled);
     void setBackupStatus(const QString& text);
 
@@ -25,6 +27,7 @@ signals:
     void workScheduleSaved(const WorkSchedule& schedule);
     void updateServiceEndpointSaved(const QString& host, quint16 port);
     void aboutRequested();
+    void syncRequested();
     void backupEnabledChanged(bool enabled);
     void backupNowRequested();
     void backupDownloadRequested();
@@ -59,6 +62,7 @@ private:
     ElaLineEdit* m_updateServerPortEdit = nullptr;
     QString m_savedUpdateServerHost;
     quint16 m_savedUpdateServerPort = 47980;
+    ElaPushButton* m_syncButton = nullptr;
     ElaPushButton* m_saveButton = nullptr;
     QLabel* m_pendingChangesLabel = nullptr;
     ElaToggleSwitch* m_backupToggle = nullptr;

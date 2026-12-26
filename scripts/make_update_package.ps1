@@ -109,7 +109,7 @@ $compatibilityTest = Join-Path $SourceDir "storage_compatibility_tests.exe"
 if (-not (Test-Path -LiteralPath $compatibilityTest -PathType Leaf)) {
     throw "缺少数据库兼容性测试程序，请启用 BUILD_TESTING 并构建 storage_compatibility_tests 后再发布。"
 }
-$featureTests = @("stats_tests", "legacy_ui_tests", "backup_tests")
+$featureTests = @("stats_tests", "legacy_ui_tests", "backup_tests", "sync_tests")
 foreach ($testName in $featureTests) {
     if (-not (Test-Path -LiteralPath (Join-Path $SourceDir ($testName + ".exe")) -PathType Leaf)) {
         throw "缺少功能回归程序 $testName，请完整构建测试目标后再发布。"
@@ -126,6 +126,7 @@ $featureRuns = @(
         "invalidWholeTimeCanBeCorrectedOrCancelled", "allTimeEditorsAcceptWholeTimeAndKeepSectionEditing",
         "timeEditorsWrapSelectedSectionWithKeyboardAndWheel", "enterInTimeEditorDoesNotSubmitDialog"
     ) },
+    [pscustomobject]@{ Name = "sync_tests"; Label = "sync_tests"; Arguments = @() },
     [pscustomobject]@{ Name = "backup_tests"; Label = "backup_tests"; Arguments = @() }
 )
 $windeployqt = Resolve-ToolPath $WindeployQtPath "windeployqt.exe" "windeployqt"

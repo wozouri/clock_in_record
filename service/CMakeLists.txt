@@ -15,6 +15,7 @@ find_package(Drogon CONFIG REQUIRED)
 
 add_executable(${PROJECT_NAME}
     main.cpp
+    SyncStore.cpp
     BackupStore.cpp
     BackupStore.h
     resources.qrc
@@ -24,6 +25,7 @@ set_target_properties(${PROJECT_NAME} PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}"
 )
 
+target_include_directories(${PROJECT_NAME} PRIVATE ../src)
 target_link_libraries(${PROJECT_NAME}
     Qt${QT_VERSION_MAJOR}::Core
     Drogon::Drogon

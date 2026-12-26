@@ -113,6 +113,29 @@ private slots:
         m_window->m_undoStack.clear();
         m_window->m_redoStack.clear();
     }
+    void syncDialogRequiresCompleteCode() {
+        auto* button = m_window->m_workScheduleSettingsPage->findChild<QPushButton*>("syncButton");
+        QVERIFY(button && button->isEnabled());
+        bool checked = false;
+        QTimer::singleShot(60, m_window, [&] {
+            auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            if (!dialog) return;
+            QTimer::singleShot(0, dialog, &QDialog::reject);
+            QCOMPARE(dialog->objectName(), QStringLiteral("syncDialog"));
+            auto* server = dialog->findChild<QLineEdit*>("syncServer");
+            auto* code = dialog->findChild<QLineEdit*>("syncCode");
+            auto* join = dialog->findChild<QPushButton*>("primary");
+            QVERIFY(server && server->text().startsWith("https://"));
+            QVERIFY(code && join && !join->isEnabled());
+            code->setText("01234");
+            QVERIFY(!join->isEnabled());
+            code->setText("012345");
+            QVERIFY(join->isEnabled());
+            checked = true;
+        });
+        button->click();
+        QVERIFY(checked);
+    }
     void nightThemeSwitchPersistsAndRefreshesWidgets() {
         WorkScheduleSettingsPage page;
         page.setWorkSchedule(WorkSchedule{});

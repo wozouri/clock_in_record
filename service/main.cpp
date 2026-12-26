@@ -1,5 +1,6 @@
 #include <QCoreApplication>
 #include "BackupStore.h"
+#include "SyncStore.h"
 #include <QDate>
 #include <QDateTime>
 #include <QDir>
@@ -64,6 +65,9 @@ struct ServiceConfig {
     quint16 port = 47980;
     QString root;
     QString backupRoot;
+    QString syncRoot, certificate, privateKey;
+    quint16 tlsPort = 0;
+    bool allowSyncHttp = false;
 };
 
 QString resolveUpdateRoot()
@@ -91,6 +95,11 @@ ServiceConfig loadConfig()
     if (config.backupRoot.isEmpty()) {
         config.backupRoot = QDir(exeDirPath()).filePath(QStringLiteral("backups"));
     }
+    config.syncRoot = settings.value("sync/root", QDir(exeDirPath()).filePath("sync")).toString().trimmed();
+    config.tlsPort = settings.value("sync/tlsPort", 0).toUInt();
+    config.certificate = settings.value("sync/certificate").toString();
+    config.privateKey = settings.value("sync/privateKey").toString();
+    config.allowSyncHttp = settings.value("sync/allowHttp", false).toBool();
     return config;
 }
 
@@ -253,6 +262,31 @@ public:
             response->addHeader("Cache-Control", "no-store");
             callback(response);
         }, {Get});
+        m_sync.setRoot(m_config.syncRoot);
+        app().registerHandler("/api/sync/v1", [this](const HttpRequestPtr& request,
+            std::function<void(const HttpResponsePtr&)>&& callback) {
+            SyncResult result{403, {{"error", "https_required"}}};
+            if (request->isOnSecureConnection() || m_config.allowSyncHttp) {
+                const auto bytes = request->getBody();
+                const auto body = QJsonDocument::fromJson(QByteArray(bytes.data(), int(bytes.size())));
+                result = m_sync.handle(QString::fromStdString(request->peerAddr().toIp()), body.object(),
+                    QString::fromStdString(request->getHeader("x-sync-token")), QDateTime::currentSecsSinceEpoch());
+            }
+            auto response = textResponse(static_cast<HttpStatusCode>(result.status),
+                QString::fromUtf8(QJsonDocument(result.data).toJson(QJsonDocument::Compact)),
+                QStringLiteral("application/json; charset=utf-8"));
+            response->addHeader("Cache-Control", "no-store");
+            callback(response);
+        }, {Post});
+        if (m_config.tlsPort) {
+            if (m_config.tlsPort == m_config.port || !QFileInfo(m_config.certificate).isFile()
+                || !QFileInfo(m_config.privateKey).isFile()) {
+                writeLog(QStringLiteral("Invalid sync TLS certificate, key or port"));
+                return false;
+            }
+            app().addListener(m_config.host.toStdString(), m_config.tlsPort, true,
+                m_config.certificate.toStdString(), m_config.privateKey.toStdString());
+        }
         app().addListener(m_config.host.toStdString(), m_config.port);
         app().registerBeginningAdvice([this] {
             drogon::app().getLoop()->runEvery(60.0, [this] { m_backups.prune(); });
@@ -383,6 +417,7 @@ private:
     ServiceConfig m_config;
     DailyDownloadQuota m_downloadQuota;
     BackupStore m_backups;
+    SyncStore m_sync;
 };
 
 bool configureAndRunConsole()

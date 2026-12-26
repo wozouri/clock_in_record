@@ -358,12 +358,10 @@ bool AttendanceStorage::initialize(QString& errorMessage)
     return false;
 }
 
-WorkSchedule AttendanceStorage::loadWorkSchedule()
+static bool readSchedule(const QSqlDatabase& database, WorkSchedule& schedule)
 {
-    WorkSchedule schedule;
-    const QSqlDatabase database = storageDatabase();
     if (!database.isOpen()) {
-        return schedule;
+        return false;
     }
 
     QSqlQuery query(database);
@@ -373,10 +371,10 @@ WorkSchedule AttendanceStorage::loadWorkSchedule()
             "show_meal_allowance_marker "
             "FROM work_schedule WHERE id = 1")) {
         logQueryError(query, QStringLiteral("loading work schedule"));
-        return schedule;
+        return false;
     }
     if (!query.next()) {
-        return schedule;
+        return false;
     }
 
     schedule.workStartTime = readTime(query.value(0).toString(), schedule.workStartTime);
@@ -389,6 +387,13 @@ WorkSchedule AttendanceStorage::loadWorkSchedule()
     schedule.dinnerBreakEnd = readTime(query.value(7).toString(), schedule.dinnerBreakEnd);
     schedule.mealAllowanceTime = readTime(query.value(8).toString(), schedule.mealAllowanceTime);
     schedule.showMealAllowanceMarker = query.value(9).toBool();
+    return true;
+}
+
+WorkSchedule AttendanceStorage::loadWorkSchedule()
+{
+    WorkSchedule schedule;
+    readSchedule(storageDatabase(), schedule);
     return schedule;
 }
 
@@ -549,4 +554,41 @@ QByteArray AttendanceStorage::createBackup(QString& errorMessage)
         return {};
     }
     return data;
+}
+
+bool AttendanceStorage::readSyncRows(const QSqlDatabase& db, QJsonObject& rows)
+{
+    WorkSchedule schedule;
+    if (!readSchedule(db, schedule)) return false;
+    rows = {{"schedule", scheduleToJson(schedule)}};
+    QSqlQuery query(db);
+    if (!query.exec("SELECT record_date,arrival_time,departure_time,need_average_cal,"
+                    "exclude_standard_overtime,note,custom_schedule FROM records")) return false;
+    while (query.next()) {
+        rows[query.value(0).toString()] = QJsonObject{
+            {"arrival", query.value(1).toString()}, {"departure", query.value(2).toString()},
+            {"average", query.value(3).toBool()}, {"exclude", query.value(4).toBool()},
+            {"note", query.value(5).toString()}, {"custom", query.value(6).toString()}};
+    }
+    return !query.lastError().isValid();
+}
+
+bool AttendanceStorage::writeSyncRow(const QSqlDatabase& db, const QString& key, const QJsonValue& value)
+{
+    const auto row = value.toObject();
+    if (key == "schedule") return writeWorkSchedule(db, scheduleFromJson(row));
+    if (value.isNull()) {
+        QSqlQuery query(db);
+        query.prepare("DELETE FROM records WHERE record_date=?");
+        query.addBindValue(key);
+        return query.exec();
+    }
+    AttendanceRecord record;
+    record.arrivalTime = QTime::fromString(row["arrival"].toString(), kTimeFormat);
+    record.departureTime = QTime::fromString(row["departure"].toString(), kTimeFormat);
+    record.needAverageCal = row["average"].toBool();
+    record.excludeStandardOvertime = row["exclude"].toBool();
+    record.note = row["note"].toString();
+    record.customScheduleJson = row["custom"].toString();
+    return writeRecord(db, QDate::fromString(key, Qt::ISODate), record);
 }

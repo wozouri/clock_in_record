@@ -42,6 +42,7 @@ public:
     void setCurrentPage(int year, int month);
     void setYearOverviewVisible(bool visible);
     void setQuickEditEnabled(bool enabled);
+    bool hasQuickEdit() const { return m_quickEditDate.isValid(); }
     bool isQuickEditing(const QDate& date) const;
     void beginQuickEdit(const QDate& date, const QTime& arrival, const QTime& departure,
         bool focusDeparture);
