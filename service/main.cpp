@@ -393,22 +393,26 @@ private:
 
     drogon::HttpResponsePtr downloadPageResponse(const QString& agent) const
     {
-        const auto card = [this, &agent](bool mac) {
+        const bool onMac = agent.contains("Macintosh") && !agent.contains("Mobile");
+        const bool onWindows = agent.contains("Windows NT");
+        const auto option = [this, onMac, onWindows](bool mac) {
             const auto manifest = release(mac);
             const QString name = mac ? "macOS" : "Windows";
             const auto url = manifest.value("installerUrl").toString(manifest.value("downloadUrl").toString());
-            const bool recommended = !url.isEmpty() && (mac
-                ? agent.contains("Macintosh") && !agent.contains("Mobile") : agent.contains("Windows NT"));
-            const auto action = url.isEmpty() ? QStringLiteral("<span class='unavailable'>暂无可下载版本</span>")
-                : QStringLiteral("<a class='download' href='%1'>下载 %2 客户端</a>").arg(url.toHtmlEscaped(), name);
-            return QStringLiteral("<section class='%1'><h2>%2%3</h2><p>%4</p><span class='version'>%5</span>%6</section>")
-                .arg(recommended ? "recommended" : "", name, recommended ? QStringLiteral("<small>推荐</small>") : QString(),
-                    mac ? QStringLiteral("Apple Silicon · macOS 26.0 或更高版本") : QStringLiteral("Windows 10 / 11 · x64"),
-                    manifest.value("version").toString(QStringLiteral("尚未发布")).toHtmlEscaped(), action);
+            const bool recommended = !url.isEmpty() && (mac ? onMac : onWindows);
+            const auto action = url.isEmpty() ? QStringLiteral("<span class='unavailable'>暂无下载</span>")
+                : QStringLiteral("<a class='download' href='%1' aria-label='下载 %2 客户端'>"
+                                 "<svg aria-hidden='true'><use href='#arrow'/></svg>下载</a>")
+                      .arg(url.toHtmlEscaped(), name);
+            return QStringLiteral("<section class='%1'><svg class='platform' aria-hidden='true'><use href='#%2'/></svg>"
+                                  "<div><h2>%3<span class='version'>%4</span></h2><p>%5</p></div>%6</section>")
+                .arg(recommended ? "recommended" : "", mac ? "mac" : "windows", name,
+                     manifest.value("version").toString(QStringLiteral("尚未发布")).toHtmlEscaped(),
+                     mac ? QStringLiteral("macOS 26.0+ · Apple Silicon") : QStringLiteral("Windows 10 / 11 · x64"), action);
         };
         QFile page(":/download/download.html");
         if (!page.open(QIODevice::ReadOnly)) return textResponse(drogon::k500InternalServerError, "Missing page", "text/plain");
-        auto response = textResponse(drogon::k200OK, QString::fromUtf8(page.readAll()).arg(card(false), card(true)),
+        auto response = textResponse(drogon::k200OK, QString::fromUtf8(page.readAll()).arg(option(onMac), option(!onMac)),
                                      "text/html; charset=utf-8");
         response->addHeader("Vary", "User-Agent");
         response->addHeader("Cache-Control", "no-store");

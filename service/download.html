@@ -1,28 +1,116 @@
 <!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>下载工时簿</title>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>工时簿 · 下载桌面版</title>
+<link rel="icon" href="/assets/logo.svg">
 <style>
 *{box-sizing:border-box}
-body{margin:0;background:#f4f7fc;color:#172f49;font:15px/1.6 -apple-system,"Segoe UI","Microsoft YaHei",sans-serif}
-main{max-width:760px;margin:auto;padding:clamp(48px,14vh,160px) 24px 48px}
-header{display:flex;gap:10px;align-items:center;font-size:19px;font-weight:650}
-header img{width:46px}
-h1{font-size:clamp(30px,5vw,42px);margin:36px 0 4px;letter-spacing:-.03em}
-p{color:#516981;margin:0 0 28px}
-.options{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:18px}
-section{padding:26px;background:white;border:1px solid #dce5ef;border-radius:18px;box-shadow:0 5px 18px #17386006}
-h2{display:flex;justify-content:space-between;align-items:center;margin:0;font-size:24px}
-small{color:#12685e;background:#e1f5ef;border-radius:6px;padding:2px 9px;font-size:12px}
-.recommended{border-color:#4283be}
-.version{font-variant-numeric:tabular-nums;color:#42617d;display:block;margin:18px 0 12px}
-.download,.unavailable{display:block;text-align:center;font-weight:600;border-radius:9px;padding:11px}
-.download{color:white;background:#1769aa;text-decoration:none}
-.download:hover{background:#10568e}
-.unavailable{color:#60758a;background:#eef3f8}
-footer{font-size:13px;color:#577088;margin-top:22px}
-</style></head><body><main>
-<header><img src="/assets/logo.svg" alt="">工时簿</header>
-<h1>下载桌面客户端</h1><p>记录每日工时，查看加班与餐补统计。在同一局域网内，可以配对同步两台电脑的考勤。</p>
-<div class="options">%1%2</div>
-<footer>Mac 安装方法：打开 DMG，将工时簿拖入“应用程序”文件夹，再从那里启动。</footer>
-</main></body></html>
+body{
+  margin:0;min-height:100vh;min-height:100svh;display:grid;place-items:center;
+  background:linear-gradient(#f0f6ff,#fff 61%);color:#151c29;
+  font:15px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+  -webkit-font-smoothing:antialiased
+}
+main{width:min(100%,516px);padding:42px 28px 64px;text-align:center}
+.art{position:relative;isolation:isolate}
+.art::before{
+  content:"";position:absolute;inset:-40px 0 -8px;z-index:-1;
+  background:radial-gradient(#a9c0e2 1px,transparent 1.2px) center/16px 16px;
+  -webkit-mask-image:radial-gradient(ellipse,#000 5%,transparent 71%);
+  mask-image:radial-gradient(ellipse,#000 5%,transparent 71%)
+}
+.art svg{display:block;overflow:visible;width:clamp(152px,24vh,204px);margin:auto}
+h1{margin:14px 0 6px;font-size:clamp(36px,7vw,44px);line-height:1.26;letter-spacing:.04em;font-weight:750}
+p{margin:0;color:#647085}
+.options{margin:clamp(28px,5vh,46px) auto 0;text-align:left}
+section{display:flex;align-items:center;gap:16px;padding:21px 4px}
+section+section{border-top:1px solid #e4e9f0}
+.platform{width:29px;height:29px;flex:none;fill:currentColor}
+h2{display:flex;align-items:baseline;gap:10px;font-size:18px;font-weight:650;margin:0;line-height:1.4}
+.version{color:#687488;font-size:12px;font-weight:400;font-variant-numeric:tabular-nums}
+section p{font-size:13px;margin-top:2px}
+.download,.unavailable{
+  display:inline-flex;align-items:center;justify-content:center;gap:7px;margin-left:auto;flex:none;
+  padding:0 19px;height:40px;background:#eff2f7;color:#212b3a;border-radius:24px;
+  font-weight:550;text-decoration:none;font-size:14px;transition:background .15s
+}
+.download svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.download:hover{background:#e2e8f0}
+.recommended .download{background:#1768e4;color:white}
+.recommended .download:hover{background:#1155c2}
+.unavailable{color:#667185;font-weight:400}
+details{margin:26px auto 0;font-size:13px;color:#586981}
+summary{list-style:none;display:inline-flex;gap:9px;align-items:center;cursor:pointer;padding:7px}
+summary::-webkit-details-marker{display:none}
+summary::after{content:"";width:6px;height:6px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:translateY(-2px) rotate(45deg)}
+details[open] summary::after{transform:translateY(2px) rotate(225deg)}
+summary:hover{color:#1768e4}
+details p{text-align:left;margin:10px 4px}
+:focus-visible{outline:3px solid #82b4ff;outline-offset:4px}
+@media(max-width:420px){
+  main{padding:28px 20px 44px}
+  section{gap:11px;padding:19px 0}
+  section p,.version{font-size:12px}
+  h2{gap:7px;font-size:17px}
+  .platform{width:24px;height:24px}
+  .download,.unavailable{padding:0 14px}
+}
+@media(max-width:355px){
+  main{padding-inline:14px}
+  .download,.unavailable{padding:0 11px}
+  .download svg{display:none}
+}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="windows" viewBox="0 0 24 24"><path d="M1 2h10.3v10H1zm11.7 0H23v10H12.7zM1 13.4h10.3V23H1zm11.7 0H23V23H12.7z"/></symbol>
+  <symbol id="mac" viewBox="0 0 24 24"><path d="M17.1.7c.1 1.4-.5 2.9-1.4 3.9-.9 1.1-2.3 1.8-3.6 1.7-.2-1.3.5-2.9 1.4-3.9.9-1 2.4-1.7 3.6-1.7zM21.6 8.6c-3.9 2.3-3.6 7.6.6 9.1-.5 1.4-1.2 2.6-2.1 3.8-2.3 3.1-3.4 1.9-5.9 1.4-2.7-.6-3.7 1.1-5.7.7-2.5-.5-6.1-6.4-6.1-11 0-4.3 3.3-7.2 6.6-6.5 1.3.2 2.5 1 3.4 1 1.2 0 2.7-1.2 4.8-1.2 1.8 0 3.4.9 4.4 2.7z"/></symbol>
+  <symbol id="arrow" viewBox="0 0 20 20"><path d="M10 2v11m-4-4 4 4 4-4M3 13v3a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-3"/></symbol>
+</svg>
+<main>
+  <div class="art" aria-hidden="true">
+    <svg viewBox="0 0 220 182" fill="none">
+      <defs>
+        <linearGradient id="paper" x2=".4" y2="1"><stop stop-color="#fff"/><stop offset="1" stop-color="#f4f8ff"/></linearGradient>
+        <linearGradient id="blue" x2=".2" y2="1"><stop stop-color="#66b2ff"/><stop offset="1" stop-color="#1765eb"/></linearGradient>
+        <linearGradient id="ring"><stop stop-color="#869cc3"/><stop offset=".42" stop-color="#fff"/><stop offset="1" stop-color="#98afd1"/></linearGradient>
+        <filter id="lift" x="-50%" y="-50%" width="200%" height="220%"><feDropShadow dx="0" dy="9" stdDeviation="9" flood-color="#174ca1" flood-opacity=".19"/></filter>
+        <g id="clip"><circle cy="44" r="8" fill="#1557c0"/><rect x="-5" y="14" width="10" height="34" rx="5" fill="url(#ring)" stroke="#779aca" stroke-width=".6"/></g>
+        <g id="line" stroke="#d8e5f7" stroke-width="11" stroke-linecap="round"><path d="M53 0h2m21 0h2m21 0h2m21 0h2m21 0h2"/></g>
+      </defs>
+      <g transform="rotate(-10 102 94)" filter="url(#lift)">
+        <rect x="30" y="32" width="142" height="126" rx="22" fill="#c4d6f0"/>
+        <rect x="30" y="29" width="142" height="125" rx="22" fill="#e4edfc" stroke="#c9d9f1"/>
+        <rect x="30" y="25" width="142" height="125" rx="22" fill="url(#paper)" stroke="#d1def1"/>
+        <path d="M30 64V47Q30 25 52 25H150Q172 25 172 47V64Z" fill="url(#blue)"/>
+        <use href="#clip" x="62"/><use href="#clip" x="140"/>
+        <use href="#line" y="84"/><use href="#line" y="106"/><use href="#line" y="128"/>
+        <rect x="67" y="96" width="20" height="20" rx="6" fill="#247af4"/>
+        <path d="m72 106 3.5 3.5 6-7" stroke="white" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+      </g>
+      <g transform="translate(158 126)" filter="url(#lift)">
+        <circle r="42" cy="2" fill="#154dba"/>
+        <circle r="42" fill="url(#blue)" stroke="#72b3ff"/>
+        <circle r="35" fill="url(#paper)" stroke="#2162cf" stroke-width="1.5"/>
+        <path d="M0-29v3M29 0h-3M0 29v-3M-29 0h3" stroke="#92abd0" stroke-width="3" stroke-linecap="round"/>
+        <path d="M-14-9 0 0 13-17" stroke="#163865" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"/>
+        <path d="M0 0 11 18" stroke="#ff8051" stroke-width="2" stroke-linecap="round"/>
+        <circle r="4" fill="#ff8051"/>
+      </g>
+    </svg>
+  </div>
+  <h1>工时簿</h1>
+  <p>记录每日工时，自动统计加班与餐补</p>
+  <div class="options">%1%2</div>
+  <details>
+    <summary>安装与同步说明</summary>
+    <p><b>macOS</b>　打开 DMG，将工时簿拖入“应用程序”文件夹，再从那里启动。仅支持 Apple 芯片的 Mac。</p>
+    <p><b>Windows</b>　运行下载的安装程序，按提示完成安装。如果下载的是 ZIP，请先解压再运行。</p>
+    <p><b>局域网同步</b>　在“设置 → 多设备同步”中创建同步空间，再用配对码加入另一台电脑。</p>
+  </details>
+</main>
+</body>
+</html>
